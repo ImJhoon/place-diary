@@ -81,21 +81,21 @@ erDiagram
 | `created_at` | `timestamptz` | 필수 | 최초 등록 시각. 방문 날짜가 같은 기록의 정렬에 사용 |
 | `mood` | `text` | 선택 | 기분 코드 한 개 |
 | `memo` | `text` | 선택 | 방문 메모 |
-| `photo_storage_key` | `text` | 사진 첨부 시 필수 · `CHECK` | 비공개 Amazon S3 버킷에서 사진 원본을 찾는 객체 키 |
+| `photo_storage_key` | `text` | 사진 첨부 시 필수 · `CHECK` | 비공개 객체 저장소에서 사진 원본을 찾는 객체 키 |
 | `photo_content_type` | `text` | 사진 첨부 시 필수 · `CHECK` | 사진 응답에 사용하는 실제 이미지의 MIME 타입 |
 
-방문당 사진은 최대 한 장이다. 사진 원본은 비공개 Amazon S3 버킷에 저장하고, PostgreSQL에는 객체 키와 MIME 타입만 저장한다. 사진이 없으면 두 컬럼을 모두 `NULL`로 두며, `CHECK ((photo_storage_key IS NULL) = (photo_content_type IS NULL))`로 두 값의 존재 여부를 일치시킨다.
+방문당 사진은 최대 한 장이다. 사진 원본은 비공개 S3 호환 객체 저장소에 저장하고, PostgreSQL에는 객체 키와 MIME 타입만 저장한다. 사진이 없으면 두 컬럼을 모두 `NULL`로 두며, `CHECK ((photo_storage_key IS NULL) = (photo_content_type IS NULL))`로 두 값의 존재 여부를 일치시킨다.
 
 ## 3. 저장·조회 규칙
 
 - **소유권.** `places.user_id`로 로그인 사용자의 소유권을 확인한다. 방문과 사진에도 연결된 장소의 소유권을 적용한다. 사진 경로에 포함된 방문 ID가 해당 장소의 방문인지 함께 확인한다.
 - **장소와 방문의 생명주기.** 장소와 첫 방문을 같은 트랜잭션에서 저장한다. 마지막 방문을 삭제할 때는 장소도 같은 트랜잭션에서 삭제한다. 같은 장소의 방문 추가와 삭제는 해당 장소 행을 잠근 뒤 처리해, 다른 요청과 겹쳐도 방문이 없는 장소가 남지 않도록 한다. [방문 삭제 API](./api/방문_api_명세.md#방문-삭제) · [PostgreSQL 행 잠금](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-ROWS)
-- **사진 정리.** 사진을 교체하거나 제거할 때와 사진이 첨부된 방문을 삭제할 때는 기존 S3 객체도 정리한다.
+- **사진 정리.** 사진을 교체하거나 제거할 때와 사진이 첨부된 방문을 삭제할 때는 객체 저장소의 기존 사진도 정리한다.
 - **조회 결과.** 방문은 `visit_date DESC, created_at DESC, id DESC` 순서로 조회한다. 핀 미리보기의 `latestVisit`은 이 순서의 첫 기록으로 구성한다. `photo_storage_key`가 있는 방문의 `photoUrl`은 인증이 필요한 API 경로로 구성한다. [방문 API 명세](./api/방문_api_명세.md)
 - **초기 조회 인덱스.** `places (user_id)`는 계정별 핀 목록에, `visits (place_id, visit_date DESC, created_at DESC, id DESC)`는 장소별 방문 목록과 최근 방문 조회에 사용한다.
 
 ## 4. 미결정 항목
 
 - 지원할 소셜 로그인 제공자
-- 사진 허용 형식과 최대 용량
+- 사진 저장소 제공자와 사진 허용 형식 및 최대 용량. 저장소 후보는 [기술 스택](./Techstack.md)에서 확인한다.
 - 장소 이름·메모 최대 길이, 기분 코드와 표시 문구
