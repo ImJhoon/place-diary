@@ -81,9 +81,9 @@
 
 `GET /places/{placeId}/visits/{visitId}/photo`
 
-요청에는 유효한 Access Token 쿠키와 경로의 장소·방문 ID가 필요하며 본문은 없다. 소유자가 조회하면 `200 OK`와 사진 원본을 반환한다. 응답 헤더에는 이미지의 실제 `Content-Type`과 `Cache-Control: private, no-store`를 보낸다. 사진이 없거나 방문을 삭제한 경우에는 `404 RESOURCE_NOT_FOUND`를 반환한다.
+요청에는 유효한 Access Token 쿠키와 경로의 장소·방문 ID가 필요하며 본문은 없다. 서버는 소유권을 확인한 뒤 비공개 Amazon S3 버킷에서 사진 원본을 읽어 `200 OK`로 반환한다. 응답 헤더에는 이미지의 실제 `Content-Type`과 `Cache-Control: private, no-store`를 보낸다. 사진이 없거나 방문을 삭제한 경우에는 `404 RESOURCE_NOT_FOUND`를 반환한다. [ERD](../ERD.md#visits)
 
 ## 구현 전 결정 사항
 
-- 사진 저장 방식, 허용 이미지 형식과 최대 용량
+- 허용 이미지 형식과 최대 용량
 - 기분 코드와 표시 문구, 메모 최대 길이
