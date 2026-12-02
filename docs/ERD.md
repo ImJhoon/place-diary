@@ -46,7 +46,7 @@ erDiagram
 | 컬럼 | PostgreSQL 타입 | 필수 여부와 제약 | 설명 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | 필수 · PK | 서버가 발급하는 사용자 ID |
-| `email` | `text` | 필수 · `UNIQUE`, `CHECK` | 양끝 공백을 제거하고 소문자로 변환한 이메일. 로그인 방식에 관계없이 계정 간 중복을 차단 |
+| `email` | `text` | 필수 · `UNIQUE`, `CHECK` | 가입 시 소유를 확인한 이메일. 양끝 공백을 제거하고 소문자로 변환해 저장하며 로그인 방식에 관계없이 계정 간 중복을 차단 |
 | `auth_type` | `text` | 필수 · `CHECK` | 가입 방식. `local` 또는 `social` |
 | `password_hash` | `text` | 로컬 필수 · 소셜 `NULL` | 무작위 솔트와 파라미터를 포함한 Argon2id 인코딩 결과 |
 | `provider` | `text` | 소셜 필수 · 로컬 `NULL` | 소셜 로그인 제공자 코드 |

@@ -11,6 +11,7 @@
 | 도메인 | 메서드 | 경로 | 성공 응답 | API |
 | --- | --- | --- | --- | --- |
 | 인증 | `GET` | `/auth/csrf` | `200` | [CSRF 토큰 발급](./api/인증_api_명세.md#csrf-토큰-발급) |
+| 인증 | `POST` | `/auth/register/email-verification` | `202` | [로컬 가입 이메일 인증 요청](./api/인증_api_명세.md#로컬-가입-이메일-인증-요청) |
 | 인증 | `POST` | `/auth/register` | `201` | [로컬 계정 등록](./api/인증_api_명세.md#로컬-계정-등록) |
 | 인증 | `POST` | `/auth/login` | `200` | [로컬 로그인](./api/인증_api_명세.md#로컬-로그인) |
 | 인증 | `GET` | `/auth/oauth2/{provider}` | `302` | [소셜 로그인 시작](./api/인증_api_명세.md#소셜-로그인-시작) |
