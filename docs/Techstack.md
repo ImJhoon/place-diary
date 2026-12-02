@@ -13,7 +13,7 @@ MVP에서 사용할 기술과 각 기술의 역할을 정리한다.
 | 소셜 로그인 | Kakao, Google | MVP 지원 후보로 검토한다. 서버에서 Spring Security OAuth2 Client로 제공자의 인증 결과를 처리한다. [소셜 계정 정책](./로그인_정책.md#소셜-계정) |
 | 프론트엔드 | 미정 | 로그인, 지도, 방문 기록을 사용할 수 있는 반응형 웹을 구현한다. |
 | 지도 | Kakao 지도 Web API | 브라우저에서 지도를 표시하고 저장한 장소를 핀으로 보여준다. [프로젝트 기획서](./프로젝트_기획서.md) |
-| 사진 저장소 | Amazon S3 | ERD 설계에 따라 방문 사진 원본을 비공개 버킷에 저장한다. [ERD](./ERD.md#visits) |
+| 사진 저장소 | 미정. Supabase Storage 검토 | Supabase에서 PostgreSQL을 호스팅할 경우, 방문 사진은 같은 프로젝트의 Supabase Storage에 저장하는 방안을 검토한다. [Supabase Storage의 S3 호환 API](https://supabase.com/docs/guides/storage/s3/compatibility) |
 | 서버 API 문서화 | OpenAPI, Swagger UI | `springdoc-openapi`로 서버 API 명세를 생성하고 Swagger UI에서 조회한다. [API 명세 목록](./api_명세.md) |
 | 로컬 개발 환경 | Gradle, Docker Compose | Gradle로 백엔드를 빌드하고 Docker Compose로 백엔드와 PostgreSQL을 실행한다. [빌드 설정](../Backend/build.gradle) · [Compose 설정](../Backend/compose.yml) |
 
