@@ -15,6 +15,7 @@
 | 인증 | `POST` | `/auth/login` | `200` | [로컬 로그인](./api/인증_api_명세.md#로컬-로그인) |
 | 인증 | `GET` | `/auth/oauth2/{provider}` | `302` | [소셜 로그인 시작](./api/인증_api_명세.md#소셜-로그인-시작) |
 | 인증 | `GET` | `/auth/oauth2/{provider}/callback` | `302` | [소셜 로그인 콜백](./api/인증_api_명세.md#소셜-로그인-콜백) |
+| 인증 | `POST` | `/auth/refresh` | `204` | [토큰 갱신](./api/인증_api_명세.md#토큰-갱신) |
 | 인증 | `GET` | `/auth/me` | `200` | [현재 사용자 조회](./api/인증_api_명세.md#현재-사용자-조회) |
 | 인증 | `POST` | `/auth/logout` | `204` | [로그아웃](./api/인증_api_명세.md#로그아웃) |
 | 장소 | `GET` | `/places` | `200` | [지도 핀 조회](./api/장소_api_명세.md#지도-핀-조회) |
