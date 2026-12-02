@@ -36,7 +36,7 @@ JSON 오류 응답의 `code`는 프론트엔드에서 오류를 분기하는 데
 | `401` | `INVALID_CREDENTIALS` | 로그인 정보 불일치 |
 | `403` | `CSRF_INVALID` | 쓰기 요청의 CSRF 토큰이 없거나 유효하지 않음 |
 | `404` | `RESOURCE_NOT_FOUND` | 데이터가 없거나 현재 사용자가 소유하지 않음 |
-| `409` | `IDENTIFIER_ALREADY_EXISTS` | 이메일 인증을 통과한 로컬 계정 등록 요청에서 기존 로컬 또는 소셜 계정과 이메일 중복 |
+| `409` | `IDENTIFIER_ALREADY_EXISTS` | 유효한 토큰으로 로컬 계정 등록을 요청했으며 인증 링크 발급 뒤 같은 이메일이 먼저 등록됨 |
 | `413` | `PHOTO_TOO_LARGE` | 첨부 사진이 허용 용량을 초과함 |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | 요청 또는 첨부 사진의 매체 형식을 지원하지 않음 |
 | `503` | `PHOTO_STORAGE_UNAVAILABLE` | 사진을 일시적으로 저장할 수 없음 |
