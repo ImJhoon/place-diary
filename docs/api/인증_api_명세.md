@@ -2,7 +2,7 @@
 
 [API 목록](../api_명세.md) · [공통 API 규칙](./공통_api_규칙.md) · [회원가입과 로그인 정책](../policies/로그인_정책.md)
 
-로컬 로그인과 소셜 로그인 모두 성공 시 Access Token과 Refresh Token을 각각 쿠키에 담아 발급한다. Access Token은 서비스가 서명한 JWT이고, 두 토큰의 유효 상태는 Redis에서 관리한다. [인증 토큰 정책](../policies/로그인_정책.md#인증-토큰)
+로컬 로그인과 소셜 로그인 모두 성공 시 Access Token과 Refresh Token을 각각 쿠키에 담아 발급한다. 두 토큰은 로그인 성공 시각부터 각각 15분과 30일 후에 만료된다. Access Token은 서비스가 서명한 JWT이고, 두 토큰의 유효 상태는 Redis에서 관리한다. [인증 토큰 정책](../policies/로그인_정책.md#인증-토큰)
 
 ## 인증 데이터
 
@@ -43,6 +43,7 @@
 `POST /auth/register`
 
 - 로그인 전에 CSRF 토큰과 JSON 본문을 보낸다. 본문에는 `identifier`, `password`, 인증 링크의 `emailVerificationToken`을 담는다.
+- `password`는 영문 대소문자, 숫자, ASCII 특수기호(`U+0021`~`U+007E`)로 구성된 8자 이상 64자 이하의 문자열이다. 허용 문자 하나를 1자로 센다. 값이 누락됐거나 빈 문자열이거나 문자·길이 기준을 위반하면 `400 VALIDATION_FAILED`와 `fieldErrors`의 `password` 필드 오류를 반환한다. [로컬 계정 정책](../policies/로그인_정책.md#로컬-계정)
 - 정규화한 이메일에 대해 발급한 유효한 토큰을 확인한 뒤 계정을 생성한다. 등록에 사용한 토큰은 무효화하고 `201 Created`와 사용자 객체를 반환한다. 등록한 사용자는 별도 로그인 요청으로 두 토큰을 발급받는다.
 - 토큰이 없거나 유효하지 않으면 `400 VALIDATION_FAILED`와 `fieldErrors`의 `emailVerificationToken` 필드 오류를 반환한다. 만료되거나 이미 사용된 토큰, 다른 이메일로 발급된 토큰도 유효하지 않다. 사용자는 인증 메일을 다시 요청할 수 있다.
 - 등록 요청의 이메일 인증 토큰이 유효하고, 링크를 발급한 뒤 같은 이메일이 먼저 등록됐으면 `409 IDENTIFIER_ALREADY_EXISTS`를 반환한다. 화면에서는 기존 로그인 방법을 이메일로 받으려면 [가입 이메일 인증 요청](#로컬-가입-이메일-인증-요청)을 다시 진행하도록 안내한다.
@@ -97,8 +98,9 @@
 `POST /auth/refresh`
 
 - 요청에는 유효한 Refresh Token 쿠키와 CSRF 토큰이 필요하며 본문은 없다. Access Token이 만료된 상태에서도 갱신할 수 있다.
-- 서버는 Refresh Token의 유효 상태를 Redis에서 확인한다. 성공 시 사용한 Refresh Token을 무효화하고 새 Access Token과 Refresh Token을 각 쿠키에 담아 설정한 뒤 본문 없이 `204 No Content`를 반환한다.
-- Refresh Token이 없거나 유효하지 않으면 `401 UNAUTHENTICATED`를 반환한다.
+- 서버는 Refresh Token의 유효 상태를 Redis에서 확인한다. 성공 시 사용한 Refresh Token을 즉시 무효화하고 새 Access Token과 Refresh Token을 각 쿠키에 담아 설정한 뒤 본문 없이 `204 No Content`를 반환한다.
+- 새 Access Token은 갱신 성공 시각부터 15분, 새 Refresh Token은 같은 시각부터 30일 후에 만료된다. 각 쿠키의 만료도 해당 토큰의 만료 시각에 맞춘다.
+- Refresh Token이 없거나 유효하지 않으면 `401 UNAUTHENTICATED`를 반환한다. 만료된 토큰과 이미 갱신에 사용한 토큰도 이 응답을 받는다.
 
 ## 현재 사용자 조회
 
