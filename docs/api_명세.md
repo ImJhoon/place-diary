@@ -11,10 +11,12 @@
 | 도메인 | 메서드 | 경로 | 성공 응답 | API |
 | --- | --- | --- | --- | --- |
 | 인증 | `GET` | `/auth/csrf` | `200` | [CSRF 토큰 발급](./api/인증_api_명세.md#csrf-토큰-발급) |
-| 인증 | `POST` | `/auth/register` | `201` | [로컬 계정 등록안](./api/인증_api_명세.md#로컬-계정-등록) |
+| 인증 | `POST` | `/auth/register/email-verification` | `202` | [로컬 가입 이메일 인증 요청](./api/인증_api_명세.md#로컬-가입-이메일-인증-요청) |
+| 인증 | `POST` | `/auth/register` | `201` | [로컬 계정 등록](./api/인증_api_명세.md#로컬-계정-등록) |
 | 인증 | `POST` | `/auth/login` | `200` | [로컬 로그인](./api/인증_api_명세.md#로컬-로그인) |
 | 인증 | `GET` | `/auth/oauth2/{provider}` | `302` | [소셜 로그인 시작](./api/인증_api_명세.md#소셜-로그인-시작) |
 | 인증 | `GET` | `/auth/oauth2/{provider}/callback` | `302` | [소셜 로그인 콜백](./api/인증_api_명세.md#소셜-로그인-콜백) |
+| 인증 | `POST` | `/auth/refresh` | `204` | [토큰 갱신](./api/인증_api_명세.md#토큰-갱신) |
 | 인증 | `GET` | `/auth/me` | `200` | [현재 사용자 조회](./api/인증_api_명세.md#현재-사용자-조회) |
 | 인증 | `POST` | `/auth/logout` | `204` | [로그아웃](./api/인증_api_명세.md#로그아웃) |
 | 장소 | `GET` | `/places` | `200` | [지도 핀 조회](./api/장소_api_명세.md#지도-핀-조회) |
