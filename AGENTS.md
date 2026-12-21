@@ -13,8 +13,8 @@
 | 인증, 장소, 방문 및 사진 API의 요청·응답 | [인증 API](docs/api/인증_api_명세.md), [장소 API](docs/api/장소_api_명세.md), [방문 API](docs/api/방문_api_명세.md) |
 | 데이터베이스 테이블, 컬럼, 관계 | [ERD](docs/project/ERD.md) |
 | 테스트 코드 작성 및 검증 | [테스트 코드 정책](docs/policies/테스트코드_정책.md) |
-| GitHub 이슈와 PR 관리 | [이슈 관리 정책](docs/policies/이슈_관리_정책.md) |
-| 커밋 메시지 작성 | [코딩 컨벤션](docs/project/코딩_컨벤션.md) |
+| GitHub 이슈, 브랜치 생성 및 PR 병합 | [이슈·브랜치·PR 관리 정책](docs/policies/이슈_관리_정책.md) |
+| 브랜치 이름 및 커밋 메시지 작성 | [코딩 컨벤션](docs/project/코딩_컨벤션.md) |
 
 ## 작업 완료 후
 
