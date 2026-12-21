@@ -43,10 +43,10 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Run backend tests
+      - name: Check Java formatting and run backend tests
         working-directory: Backend
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/place_diary_test
           SPRING_DATASOURCE_USERNAME: place_diary
           SPRING_DATASOURCE_PASSWORD: place_diary_ci
-        run: bash ./gradlew test --no-daemon
+        run: bash ./gradlew spotlessCheck test --no-daemon

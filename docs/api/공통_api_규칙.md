@@ -1,6 +1,6 @@
 # 공통 API 규칙
 
-[API 목록](../api_명세.md)
+[API 목록](../project/api_명세.md)
 
 ## 요청과 응답
 

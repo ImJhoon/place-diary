@@ -1,6 +1,6 @@
 # 인증 API 명세서
 
-[API 목록](../api_명세.md) · [공통 API 규칙](./공통_api_규칙.md) · [회원가입과 로그인 정책](../policies/로그인_정책.md)
+[API 목록](../project/api_명세.md) · [공통 API 규칙](./공통_api_규칙.md) · [회원가입과 로그인 정책](../policies/로그인_정책.md)
 
 로컬 로그인과 소셜 로그인 모두 성공 시 Access Token과 Refresh Token을 각각 쿠키에 담아 발급한다. 두 토큰은 로그인 성공 시각부터 각각 15분과 30일 후에 만료된다. Access Token은 서비스가 서명한 JWT이고, 두 토큰의 유효 상태는 Redis에서 관리한다. [인증 토큰 정책](../policies/로그인_정책.md#인증-토큰)
 
