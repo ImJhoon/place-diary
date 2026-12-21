@@ -41,7 +41,7 @@ erDiagram
 
 ### `users`
 
-사용자와 가입 시 선택한 로그인 수단을 함께 저장한다. Access Token의 `sub`에 이 사용자 ID를 담는다. [회원가입과 로그인 정책](./policies/로그인_정책.md)
+사용자와 가입 시 선택한 로그인 수단을 함께 저장한다. Access Token의 `sub`에 이 사용자 ID를 담는다. [회원가입과 로그인 정책](../policies/로그인_정책.md)
 
 | 컬럼 | PostgreSQL 타입 | 필수 여부와 제약 | 설명 |
 | --- | --- | --- | --- |
@@ -89,9 +89,9 @@ erDiagram
 ## 3. 저장·조회 규칙
 
 - **소유권.** `places.user_id`로 로그인 사용자의 소유권을 확인한다. 방문과 사진에도 연결된 장소의 소유권을 적용한다. 사진 경로에 포함된 방문 ID가 해당 장소의 방문인지 함께 확인한다.
-- **장소와 방문의 생명주기.** 장소와 첫 방문을 같은 트랜잭션에서 저장한다. 마지막 방문을 삭제할 때는 장소도 같은 트랜잭션에서 삭제한다. 같은 장소의 방문 추가와 삭제는 해당 장소 행을 잠근 뒤 처리해, 다른 요청과 겹쳐도 방문이 없는 장소가 남지 않도록 한다. [방문 삭제 API](./api/방문_api_명세.md#방문-삭제) · [PostgreSQL 행 잠금](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-ROWS)
+- **장소와 방문의 생명주기.** 장소와 첫 방문을 같은 트랜잭션에서 저장한다. 마지막 방문을 삭제할 때는 장소도 같은 트랜잭션에서 삭제한다. 같은 장소의 방문 추가와 삭제는 해당 장소 행을 잠근 뒤 처리해, 다른 요청과 겹쳐도 방문이 없는 장소가 남지 않도록 한다. [방문 삭제 API](../api/방문_api_명세.md#방문-삭제) · [PostgreSQL 행 잠금](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-ROWS)
 - **사진 정리.** 사진을 교체하거나 제거할 때와 사진이 첨부된 방문을 삭제할 때는 객체 저장소의 기존 사진도 정리한다.
-- **조회 결과.** 방문은 `visit_date DESC, created_at DESC, id DESC` 순서로 조회한다. 핀 미리보기의 `latestVisit`은 이 순서의 첫 기록으로 구성한다. `photo_storage_key`가 있는 방문의 `photoUrl`은 인증이 필요한 API 경로로 구성한다. [방문 API 명세](./api/방문_api_명세.md)
+- **조회 결과.** 방문은 `visit_date DESC, created_at DESC, id DESC` 순서로 조회한다. 핀 미리보기의 `latestVisit`은 이 순서의 첫 기록으로 구성한다. `photo_storage_key`가 있는 방문의 `photoUrl`은 인증이 필요한 API 경로로 구성한다. [방문 API 명세](../api/방문_api_명세.md)
 - **초기 조회 인덱스.** `places (user_id)`는 계정별 핀 목록에, `visits (place_id, visit_date DESC, created_at DESC, id DESC)`는 장소별 방문 목록과 최근 방문 조회에 사용한다.
 
 ## 4. 미결정 항목

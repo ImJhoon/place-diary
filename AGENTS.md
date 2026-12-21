@@ -6,15 +6,15 @@
 
 | 작업 내용 | 확인할 문서 |
 | --- | --- |
-| 서비스 범위, 사용자 흐름, 화면 동작 | [프로젝트 기획서](docs/프로젝트_기획서.md), [요구사항 명세서](docs/요구사항_명세서.md) |
-| API 경로와 성공 상태 코드 | [API 명세 목록](docs/api_명세.md) |
+| 서비스 범위, 사용자 흐름, 화면 동작 | [프로젝트 기획서](docs/project/프로젝트_기획서.md), [요구사항 명세서](docs/project/요구사항_명세서.md) |
+| API 경로와 성공 상태 코드 | [API 명세 목록](docs/project/api_명세.md) |
 | 공통 요청·응답 형식과 오류 코드 | [공통 API 규칙](docs/api/공통_api_규칙.md) |
 | 회원가입, 로그인 및 인증 토큰 정책 | [회원가입과 로그인 정책](docs/policies/로그인_정책.md) |
 | 인증, 장소, 방문 및 사진 API의 요청·응답 | [인증 API](docs/api/인증_api_명세.md), [장소 API](docs/api/장소_api_명세.md), [방문 API](docs/api/방문_api_명세.md) |
-| 데이터베이스 테이블, 컬럼, 관계 | [ERD](docs/ERD.md) |
+| 데이터베이스 테이블, 컬럼, 관계 | [ERD](docs/project/ERD.md) |
 | 테스트 코드 작성 및 검증 | [테스트 코드 정책](docs/policies/테스트코드_정책.md) |
 | GitHub 이슈와 PR 관리 | [이슈 관리 정책](docs/policies/이슈_관리_정책.md) |
-| 커밋 메시지 작성 | [코딩 컨벤션](docs/코딩_컨벤션.md) |
+| 커밋 메시지 작성 | [코딩 컨벤션](docs/project/코딩_컨벤션.md) |
 
 ## 작업 완료 후
 
