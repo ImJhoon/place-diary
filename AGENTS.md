@@ -21,7 +21,8 @@
 | Java 코드 작성 및 리뷰 | [Java 코딩 컨벤션](docs/project/코딩_컨벤션.md#java-코딩-컨벤션) |
 | 아키텍처 설계 및 주요 기술 선택 | [아키텍처 의사결정 기록(ADR)](docs/adr/README.md)과 `docs/adr/`의 관련 결정 문서 |
 | 테스트 코드 작성 및 검증 | [테스트 코드 정책](docs/policies/테스트코드_정책.md) |
-| 코드 리뷰 및 리뷰 의견 처리 | [코드 리뷰 정책](docs/policies/코드리뷰_정책.md), [코드 리뷰 체크리스트](docs/checklists/코드리뷰_체크리스트.md) |
+| 이슈별 계획 작성, 구현 및 재개 | [이슈 체크리스트 정책](docs/policies/이슈_체크리스트_정책.md)과 `docs/checklists/<이슈번호>-*.md` |
+| 코드 리뷰 및 리뷰 의견 처리 | [코드 리뷰 정책](docs/policies/코드리뷰_정책.md), [코드 리뷰 체크리스트](docs/policies/코드리뷰_체크리스트.md) |
 | GitHub 이슈, 브랜치 생성 및 PR 병합 | [이슈·브랜치·PR 관리 정책](docs/policies/이슈_관리_정책.md) |
 | 브랜치 이름 및 커밋 메시지 작성 | [코딩 컨벤션](docs/project/코딩_컨벤션.md) |
 

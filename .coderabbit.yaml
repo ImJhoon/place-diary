@@ -53,5 +53,5 @@ knowledge_base:
       - "docs/project/백엔드_아키텍처.md"
       - "docs/project/코딩_컨벤션.md"
       - "docs/policies/코드리뷰_정책.md"
-      - "docs/checklists/코드리뷰_체크리스트.md"
+      - "docs/policies/코드리뷰_체크리스트.md"
       - "docs/policies/테스트코드_정책.md"
