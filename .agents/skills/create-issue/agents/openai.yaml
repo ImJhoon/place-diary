@@ -1,0 +1,4 @@
+interface:
+  display_name: "Place Diary 이슈 생성"
+  short_description: "기능과 버그를 PR 단위로 정리하고 중복 확인 후 GitHub 이슈 작성"
+  default_prompt: "$create-issue 요청한 작업의 중복 이슈를 확인하고 템플릿에 맞춰 GitHub에 등록해줘."

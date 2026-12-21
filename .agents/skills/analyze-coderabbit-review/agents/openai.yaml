@@ -1,0 +1,4 @@
+interface:
+  display_name: "CodeRabbit 리뷰 분석"
+  short_description: "CodeRabbit 의견을 최신 코드와 대조하고 타당성과 처리 계획 보고"
+  default_prompt: "$analyze-coderabbit-review 현재 브랜치의 PR에서 CodeRabbit 리뷰를 분석하고 처리 계획만 보고해줘."
