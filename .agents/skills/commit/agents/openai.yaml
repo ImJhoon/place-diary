@@ -1,0 +1,4 @@
+interface:
+  display_name: "Place Diary 커밋"
+  short_description: "작업 범위별 변경을 선별하고 규칙에 맞는 로컬 커밋 생성"
+  default_prompt: "$commit 현재 작업을 논리적인 단위로 나눠 로컬에 커밋해줘."
