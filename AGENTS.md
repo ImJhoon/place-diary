@@ -12,6 +12,9 @@
 | 회원가입, 로그인 및 인증 토큰 정책 | [회원가입과 로그인 정책](docs/policies/로그인_정책.md) |
 | 인증, 장소, 방문 및 사진 API의 요청·응답 | [인증 API](docs/api/인증_api_명세.md), [장소 API](docs/api/장소_api_명세.md), [방문 API](docs/api/방문_api_명세.md) |
 | 데이터베이스 테이블, 컬럼, 관계 | [ERD](docs/project/ERD.md) |
+| 백엔드 구현, 패키지 구조 및 의존성 검토 | [백엔드 아키텍처](docs/project/백엔드_아키텍처.md) |
+| Java 코드 작성 및 리뷰 | [Java 코딩 컨벤션](docs/project/코딩_컨벤션.md#java-코딩-컨벤션) |
+| 아키텍처 설계 및 주요 기술 선택 | [아키텍처 의사결정 기록(ADR)](docs/adr/README.md)과 `docs/adr/`의 관련 결정 문서 |
 | 테스트 코드 작성 및 검증 | [테스트 코드 정책](docs/policies/테스트코드_정책.md) |
 | GitHub 이슈, 브랜치 생성 및 PR 병합 | [이슈·브랜치·PR 관리 정책](docs/policies/이슈_관리_정책.md) |
 | 브랜치 이름 및 커밋 메시지 작성 | [코딩 컨벤션](docs/project/코딩_컨벤션.md) |
