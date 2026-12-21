@@ -1,0 +1,4 @@
+interface:
+  display_name: "Place Diary 자체 코드 리뷰"
+  short_description: "코드 변경과 명세를 직접 대조해 결함과 수정·검증 계획 보고"
+  default_prompt: "$review-code 현재 변경을 직접 검토하고 발견한 문제와 수정 계획을 중요도순으로 보고해줘."

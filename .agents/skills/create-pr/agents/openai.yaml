@@ -1,4 +1,4 @@
 interface:
   display_name: "Place Diary PR 생성"
-  short_description: "브랜치 검증 후 푸시하고 GitHub PR 생성 및 CI 확인"
-  default_prompt: "$create-pr 현재 브랜치의 커밋을 검증하고 푸시한 뒤 main 대상 PR을 생성해줘."
+  short_description: "PR 생성·갱신, CI 확인과 CodeRabbit 한도 소진 시 자체 리뷰 전환"
+  default_prompt: "$create-pr 현재 브랜치의 PR을 생성하거나 갱신하고 CI와 CodeRabbit 리뷰를 확인해줘. OSS 수동 요청이 필요하면 한 번만 요청하고 한도 소진 시 자체 리뷰 결과를 알려줘."
