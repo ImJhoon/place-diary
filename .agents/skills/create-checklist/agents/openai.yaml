@@ -1,0 +1,4 @@
+interface:
+  display_name: "이슈 체크리스트 작성"
+  short_description: "GitHub 이슈와 명세를 대조해 검토 가능한 작업 계획 작성"
+  default_prompt: "$create-checklist 지정한 이슈의 완료 기준과 검증 방법을 작업 순서에 맞춰 작성해줘."

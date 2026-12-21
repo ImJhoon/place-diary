@@ -1,0 +1,4 @@
+interface:
+  display_name: "체크리스트 기반 이슈 구현"
+  short_description: "검토한 이슈 계획을 따라 구현하고 검증 근거와 진행 상태 갱신"
+  default_prompt: "$implement-issue 검토한 이슈 체크리스트의 미완료 작업을 구현하고 검증한 결과를 기록해줘."
