@@ -30,6 +30,16 @@ jobs:
           --health-timeout 3s
           --health-retries 12
 
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -49,4 +59,6 @@ jobs:
           SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/place_diary_test
           SPRING_DATASOURCE_USERNAME: place_diary
           SPRING_DATASOURCE_PASSWORD: place_diary_ci
+          SPRING_DATA_REDIS_HOST: 127.0.0.1
+          SPRING_DATA_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
         run: bash ./gradlew spotlessCheck test --no-daemon

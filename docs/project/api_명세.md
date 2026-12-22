@@ -6,6 +6,30 @@
 
 내 지도의 초기 중심에 사용할 기기 위치는 브라우저의 Geolocation API로 조회한다. 저장된 핀은 장소 API의 `GET /places`로 조회한다. [장소 API 명세](../api/장소_api_명세.md)
 
+## 로컬 Swagger UI 테스트
+
+백엔드가 구현한 API의 OpenAPI 명세는 springdoc으로 생성한다. 새 API를 구현하거나 변경할 때 실제 요청·응답과 Swagger 명세도 대조한다.
+
+저장소 루트에서 로컬 백엔드와 PostgreSQL, Redis를 실행한다.
+
+```powershell
+docker compose -f Backend/compose.yml up -d --build --wait backend
+```
+
+- [Swagger UI](http://127.0.0.1:8080/swagger-ui.html)에서 요청을 직접 실행한다.
+- [OpenAPI JSON](http://127.0.0.1:8080/v3/api-docs)에서 현재 구현된 명세를 확인한다.
+
+### 로컬 회원가입·로그인 테스트 (#2)
+
+같은 브라우저 탭과 호스트에서 다음 순서로 호출한다.
+
+1. `GET /api/v1/auth/csrf`를 펼치고 **Try it out → Execute**를 누른다. `200` 응답의 `token` 값을 복사한다.
+2. `POST /api/v1/auth/register`의 **Try it out**에서 `X-CSRF-TOKEN` 헤더에 복사한 값을 입력한다. 예시 이메일과 비밀번호를 사용하되 이미 가입한 이메일이면 다른 주소를 입력한다. **Execute** 후 `201`과 사용자 ID를 확인한다.
+3. `POST /api/v1/auth/login`에서 같은 CSRF 토큰, 가입한 이메일과 비밀번호를 입력한다. `200`과 같은 사용자 ID를 확인한다. 브라우저 개발자 도구의 쿠키 또는 네트워크 응답에서 `accessToken`과 `refreshToken`을 확인할 수 있다.
+4. 로그인 성공 후 `GET /api/v1/auth/csrf`를 다시 호출하고 새 토큰을 사용한다.
+
+중복 이메일(409), 잘못된 가입 비밀번호(400), 불일치 로그인 정보(401), 유효하지 않은 CSRF 토큰(403)도 확인할 수 있다. 현재 #2 구현에서는 이메일 인증 없이 가입하며, #7에서 토큰 검증을 연결한다. 아래 API 목록은 최종 계약을 기록한다.
+
 ## API 목록
 
 | 도메인 | 메서드 | 경로 | 성공 응답 | API |

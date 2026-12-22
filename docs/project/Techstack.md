@@ -15,10 +15,12 @@ MVP에서 사용할 기술과 각 기술의 역할을 정리한다.
 | 프론트엔드 | 미정 | 로그인, 지도, 방문 기록을 사용할 수 있는 반응형 웹을 구현한다. |
 | 지도 | Kakao 지도 Web API | 브라우저에서 지도를 표시하고 저장한 장소를 핀으로 보여준다. [프로젝트 기획서](./프로젝트_기획서.md) |
 | 사진 저장소 | 미정. Supabase Storage 검토 | Supabase에서 PostgreSQL을 호스팅할 경우, 방문 사진은 같은 프로젝트의 Supabase Storage에 저장하는 방안을 검토한다. [Supabase Storage의 S3 호환 API](https://supabase.com/docs/guides/storage/s3/compatibility) |
-| 서버 API 문서화 | OpenAPI, Swagger UI | `springdoc-openapi`로 서버 API 명세를 생성하고 Swagger UI에서 조회한다. [API 명세 목록](./api_명세.md) |
-| 로컬 개발 환경 | Gradle, Docker Compose | Gradle로 백엔드를 빌드하고 Docker Compose로 백엔드와 PostgreSQL을 실행한다. [빌드 설정](../../Backend/build.gradle) · [Compose 설정](../../Backend/compose.yml) |
+| 서버 API 문서화 | OpenAPI, Swagger UI | `springdoc-openapi`로 서버 API 명세를 생성하고 Swagger UI에서 조회하고 직접 테스트한다. [로컬 Swagger UI 테스트](./api_명세.md#로컬-swagger-ui-테스트) |
+| 로컬 개발 환경 | Gradle, Docker Compose | Gradle로 백엔드를 빌드하고 Docker Compose로 백엔드, PostgreSQL과 Redis를 실행한다. [빌드 설정](../../Backend/build.gradle) · [Compose 설정](../../Backend/compose.yml) |
 
 ## 구현 상태
 
 - Spring Boot, Spring Security, Flyway, `springdoc-openapi`는 백엔드 빌드 설정에 포함돼 있다. PostgreSQL은 로컬 Compose에 정의돼 있고, `users` 테이블의 첫 마이그레이션이 있다. [빌드 설정](../../Backend/build.gradle) · [Compose 설정](../../Backend/compose.yml) · [사용자 마이그레이션](../../Backend/src/main/resources/db/migration/V1__create_users.sql)
-- Redis와 소셜 로그인, 사진 저장소는 연동 전이다. 프론트엔드 기술과 서버 캐시 적용 대상은 구현 전에 결정한다.
+- 로컬 가입·로그인, CSRF 발급, Argon2id(Bouncy Castle 1.87), JWT(HS256) 발급과 Redis의 최초 로그인 토큰 상태 저장을 구현했다. 이메일 인증은 #7에서 연계하며, 그 전까지 실제 사용자에게 가입 기능을 공개하지 않는다.
+- 로컬 Compose에서는 HTTP 개발용 쿠키와 임시 JWT 서명 키를 사용한다. 백엔드 재시작 후에도 키를 유지하려면 [환경 변수 예시](../../Backend/.env.example)를 `Backend/.env`로 복사하고 Base64로 인코딩한 32바이트 이상의 무작위 키를 `PLACE_DIARY_AUTH_JWT_SECRET`에 설정한다. 운영 환경에서는 서명 키를 반드시 설정하고 HTTPS와 Secure 쿠키를 사용한다. [Compose 설정](../../Backend/compose.yml)
+- 토큰 갱신·로그아웃·보호 API 인증, 소셜 로그인, 사진 저장소는 연동 전이다. 프론트엔드 기술과 서버 캐시 적용 대상은 구현 전에 결정한다.
