@@ -70,8 +70,14 @@ public class TokenService {
         String refreshHash = hash(refreshToken);
 
         // 사용자, 토큰 식별자, 발급자, 대상 및 유효기간을 서명으로 보호한다.
-        JWTClaimsSet claims = new JWTClaimsSet.Builder().subject(userId.toString()).jwtID(accessId).issuer(ISSUER)
-                .audience(AUDIENCE).issueTime(Date.from(issuedAt)).expirationTime(Date.from(accessExpiresAt)).build();
+        JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
+        builder.subject(userId.toString());
+        builder.jwtID(accessId);
+        builder.issuer(ISSUER);
+        builder.audience(AUDIENCE);
+        builder.issueTime(Date.from(issuedAt));
+        builder.expirationTime(Date.from(accessExpiresAt));
+        JWTClaimsSet claims = builder.build();
 
         SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
         try {
