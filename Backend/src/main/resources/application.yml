@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: place-diary
+
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        # 인증 쿠키와 세션 쿠키에 동일한 HTTPS 전송 설정을 적용한다.
+        secure: ${place-diary.auth.secure-cookies:true}
+
+springdoc:
+  # 각 API에 명시한 응답 코드와 오류만 Swagger에 표시한다.
+  override-with-generic-response: false

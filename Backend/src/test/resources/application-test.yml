@@ -1,0 +1,11 @@
+place-diary:
+  auth:
+    # JWT 서명 검증에 사용하는 테스트 전용 고정 키다.
+    jwt-secret: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+spring:
+  data:
+    redis:
+      host: 127.0.0.1
+      # 로컬 개발 Redis와 분리된 테스트용 Redis 포트다.
+      port: 16379
