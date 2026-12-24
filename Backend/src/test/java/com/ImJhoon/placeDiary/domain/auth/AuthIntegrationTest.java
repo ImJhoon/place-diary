@@ -84,16 +84,16 @@ class AuthIntegrationTest {
     @AfterEach
     void cleanUp() {
         // 테스트별 이메일 접두사를 기준으로 해당 테스트가 만든 데이터만 정리한다.
-        Set<String> keys = redis.keys("auth:*");
-        for (String key : keys) {
+        List<String> users = jdbc.queryForList("select id::text from users where email like ?", String.class,
+                prefix + "%");
+        for (String key : redis.keys("auth:session:*")) {
             String value = redis.opsForValue().get(key);
-            if (value != null) {
-                UUID userId = UUID.fromString(value.split(":")[0]);
-                Integer count = jdbc.queryForObject("select count(*) from users where id = ? and email like ?",
-                        Integer.class, userId, prefix + "%");
-                if (count != null && count > 0) {
-                    redis.delete(key);
-                }
+            if (value == null) {
+                continue;
+            }
+            String[] fields = value.split(":");
+            if (users.contains(fields[0])) {
+                redis.delete(List.of(key, "auth:refresh:" + fields[1]));
             }
         }
         jdbc.update("delete from users where email like ?", prefix + "%");
@@ -116,6 +116,8 @@ class AuthIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.parameters[0].required").value(true))
                 .andExpect(
                         jsonPath("$.paths['/api/v1/auth/login'].post.responses['200'].headers['Set-Cookie']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.description")
+                        .value(org.hamcrest.Matchers.containsString("비활동 14일, 최초 로그인부터 최대 30일")))
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['403']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['500']").exists())
@@ -249,8 +251,15 @@ class AuthIntegrationTest {
     }
 
     @Test
-    void loginReturnsSignedJwtAndRefreshCookieWithLinkedRedisStates() throws Exception {
+    void eachLoginCreatesAnIndependentRefreshSessionWithoutStoringAccessToken() throws Exception {
         String id = json(register(csrf(), email, PASSWORD).andExpect(status().isCreated()).andReturn(), "$.id");
+        String first = loginAndCheckSession(id);
+        String second = loginAndCheckSession(id);
+        assertThat(second).isNotEqualTo(first);
+        assertThat(redis.hasKey("auth:session:" + first)).isTrue();
+    }
+
+    private String loginAndCheckSession(String id) throws Exception {
         Instant before = Instant.now();
         MvcResult result = login(csrf(), " " + email.toUpperCase(java.util.Locale.ROOT), PASSWORD)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id)).andReturn();
@@ -280,17 +289,25 @@ class AuthIntegrationTest {
 
         String hash = HexFormat.of()
                 .formatHex(MessageDigest.getInstance("SHA-256").digest(refresh.getBytes(StandardCharsets.US_ASCII)));
-        String accessKey = "auth:access:" + claims.getJWTID();
+        assertThat(claims.getJWTID()).isNotBlank();
         String refreshKey = "auth:refresh:" + hash;
-        String accessState = redis.opsForValue().get(accessKey);
-        assertThat(accessState).isEqualTo(id + ":" + claims.getJWTID() + ":" + hash).doesNotContain(refresh);
-        assertThat(redis.opsForValue().get(refreshKey)).isEqualTo(accessState);
-        assertThat(redis.hasKey("auth:refresh:" + refresh)).isFalse();
+        String sessionId = redis.opsForValue().get(refreshKey);
+        assertThat(sessionId).isNotBlank().isNotEqualTo(claims.getJWTID());
+        String sessionKey = "auth:session:" + sessionId;
+        long absoluteExpiry = claims.getIssueTime().toInstant().plus(Duration.ofDays(30)).toEpochMilli();
+        assertThat(redis.opsForValue().get(sessionKey)).isEqualTo(id + ":" + hash + ":" + absoluteExpiry);
+        for (String key : redis.keys("auth:*")) {
+            assertThat(key).doesNotContain(access, claims.getJWTID(), refresh);
+            assertThat(redis.opsForValue().get(key)).doesNotContain(access, claims.getJWTID(), refresh);
+        }
+
         // 요청 처리 및 검증 과정에서 경과하는 시간을 TTL 비교에 반영한다.
-        assertThat(redis.getExpire(accessKey, TimeUnit.SECONDS)).isBetween(895L, 900L);
-        assertThat(redis.getExpire(refreshKey, TimeUnit.SECONDS)).isBetween(2591995L, 2592000L);
+        long idleSeconds = Duration.ofDays(14).toSeconds();
+        assertThat(redis.getExpire(sessionKey, TimeUnit.SECONDS)).isBetween(idleSeconds - 5, idleSeconds);
+        assertThat(redis.getExpire(refreshKey, TimeUnit.SECONDS)).isBetween(idleSeconds - 5, idleSeconds);
         assertThat(maxAge(accessCookie)).isBetween(895L, 900L);
-        assertThat(maxAge(refreshCookie)).isBetween(2591995L, 2592000L);
+        assertThat(maxAge(refreshCookie)).isBetween(idleSeconds - 5, idleSeconds);
+        return sessionId;
     }
 
     @Test
@@ -314,7 +331,7 @@ class AuthIntegrationTest {
         Set<String> before = redis.keys("auth:*");
         // 사용자 인증에 성공한 뒤 상태 저장에 실패하는 상황을 재현한다.
         doThrow(new DataAccessResourceFailureException("test Redis failure")).when(tokenStates)
-                .register(any(UUID.class), anyString(), anyString(), any(Instant.class), any(Instant.class));
+                .register(any(UUID.class), any(UUID.class), anyString(), any(Instant.class), any(Instant.class));
         MvcResult result = login(csrf(), email, PASSWORD).andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR")).andReturn();
         assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();

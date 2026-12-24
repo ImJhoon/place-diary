@@ -28,7 +28,8 @@ import com.nimbusds.jwt.SignedJWT;
 public class TokenService {
 
     private static final Duration ACCESS_LIFETIME = Duration.ofMinutes(15); // accessToken 만료 시간
-    private static final Duration REFRESH_LIFETIME = Duration.ofDays(30); // refresgToken 만료 시간
+    private static final Duration IDLE_TIMEOUT = Duration.ofDays(14);
+    private static final Duration SESSION_LIFETIME = Duration.ofDays(30);
     private static final String ISSUER = "place-diary"; // 발급자
     private static final String AUDIENCE = "place-diary-api"; // 토큰 사용 대상
     private static final int TOKEN_BYTES = 32;
@@ -59,8 +60,9 @@ public class TokenService {
         // JWT 만료 시각을 초 단위로 기록하고 두 토큰의 발급 기준을 통일한다.
         Instant issuedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         Instant accessExpiresAt = issuedAt.plus(ACCESS_LIFETIME);
-        Instant refreshExpiresAt = issuedAt.plus(REFRESH_LIFETIME);
-        // jti는 Access Token의 Redis 상태를 조회하는 식별자로 사용한다.
+        Instant absoluteExpiresAt = issuedAt.plus(SESSION_LIFETIME);
+        Instant refreshExpiresAt = refreshExpiresAt(issuedAt, absoluteExpiresAt);
+        // jti는 JWT 한 개만 식별한다. 로그인 세션은 토큰 교체와 무관한 별도 ID를 쓴다.
         String accessId = UUID.randomUUID().toString();
         byte[] refreshBytes = randomBytes();
         String refreshToken = Base64.getUrlEncoder().withoutPadding().encodeToString(refreshBytes);
@@ -79,8 +81,14 @@ public class TokenService {
         }
 
         // 저장소 등록에 실패하면 토큰 발급을 완료하지 않는다.
-        tokenStateRepository.register(userId, accessId, refreshHash, accessExpiresAt, refreshExpiresAt);
+        tokenStateRepository.register(userId, UUID.randomUUID(), refreshHash, absoluteExpiresAt, refreshExpiresAt);
         return new IssuedTokens(jwt.serialize(), accessExpiresAt, refreshToken, refreshExpiresAt);
+    }
+
+    static Instant refreshExpiresAt(Instant issuedAt, Instant absoluteExpiresAt) {
+        // 갱신해도 최초 로그인 시 정해진 절대 만료 시각은 연장하지 않는다.
+        Instant idleExpiresAt = issuedAt.plus(IDLE_TIMEOUT);
+        return idleExpiresAt.isBefore(absoluteExpiresAt) ? idleExpiresAt : absoluteExpiresAt;
     }
 
     private byte[] randomBytes() {

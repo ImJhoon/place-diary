@@ -90,7 +90,7 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(new UserResponse(userId));
     }
 
-    @Operation(summary = "로컬 로그인", description = "가입한 이메일과 비밀번호로 로그인합니다. 성공 시 Access Token(15분)과 Refresh Token(30일)을 "
+    @Operation(summary = "로컬 로그인", description = "가입한 이메일과 비밀번호로 로그인합니다. 성공 시 Access Token(15분)과 Refresh Token(비활동 14일, 최초 로그인부터 최대 30일)을 "
             + "HttpOnly 쿠키로 발급합니다. 브라우저에서 쿠키를 저장하며 로그인 후 CSRF 토큰을 다시 발급받아야 합니다.", parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true, description = "같은 브라우저 세션에서 GET /api/v1/auth/csrf로 발급받은 token", schema = @Schema(type = "string")))
     @ApiResponse(responseCode = "200", description = "로그인 성공", headers = @Header(name = "Set-Cookie", description = "accessToken과 refreshToken 각각의 Set-Cookie 헤더. "
             + "HttpOnly, SameSite=Lax, 운영 HTTPS에서 Secure. Refresh Token 경로는 /api/v1/auth.", schema = @Schema(type = "string")), content = @Content(mediaType = "application/json", schema = @Schema(implementation = UserResponse.class)))
