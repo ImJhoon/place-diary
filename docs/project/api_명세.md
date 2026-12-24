@@ -16,6 +16,8 @@
 docker compose -f Backend/compose.yml up -d --build --wait backend
 ```
 
+아래 두 링크는 기본 포트 `8080`을 사용한다. `BACKEND_PORT`를 변경했다면 두 주소의 `8080`을 설정한 포트로 바꿔 접속한다.
+
 - [Swagger UI](http://127.0.0.1:8080/swagger-ui.html)에서 요청을 직접 실행한다.
 - [OpenAPI JSON](http://127.0.0.1:8080/v3/api-docs)에서 현재 구현된 명세를 확인한다.
 
