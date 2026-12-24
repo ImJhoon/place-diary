@@ -9,6 +9,7 @@
 
 | 작업 내용 | 확인할 문서 |
 | --- | --- |
+| Markdown 문서 작성 및 수정 | [문서 작성 컨벤션](docs/project/문서_작성_컨벤션.md) |
 | 서비스 범위, 사용자 흐름, 화면 동작 | [프로젝트 기획서](docs/project/프로젝트_기획서.md), [요구사항 명세서](docs/project/요구사항_명세서.md) |
 | API 경로와 성공 상태 코드 | [API 명세 목록](docs/project/api_명세.md) |
 | 공통 요청·응답 형식과 오류 코드 | [공통 API 규칙](docs/api/공통_api_규칙.md) |
