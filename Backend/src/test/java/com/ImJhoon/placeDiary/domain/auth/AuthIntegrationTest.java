@@ -33,6 +33,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -305,6 +306,10 @@ class AuthIntegrationTest {
         long idleSeconds = Duration.ofDays(14).toSeconds();
         assertThat(redis.getExpire(sessionKey, TimeUnit.SECONDS)).isBetween(idleSeconds - 5, idleSeconds);
         assertThat(redis.getExpire(refreshKey, TimeUnit.SECONDS)).isBetween(idleSeconds - 5, idleSeconds);
+        // 상대 TTL의 허용 오차에 가려지는 두 키의 만료 시각 차이를 밀리초 단위로 확인한다.
+        RedisScript<Long> expireTime = RedisScript.of("return redis.call('PEXPIRETIME', KEYS[1])", Long.class);
+        Long sessionExpiry = redis.execute(expireTime, List.of(sessionKey));
+        assertThat(sessionExpiry).isPositive().isEqualTo(redis.execute(expireTime, List.of(refreshKey)));
         assertThat(maxAge(accessCookie)).isBetween(895L, 900L);
         assertThat(maxAge(refreshCookie)).isBetween(idleSeconds - 5, idleSeconds);
         return sessionId;
