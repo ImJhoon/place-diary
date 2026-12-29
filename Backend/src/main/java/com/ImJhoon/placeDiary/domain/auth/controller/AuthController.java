@@ -15,6 +15,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -40,7 +41,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
-@Tag(name = "인증", description = "CSRF 토큰 발급, 로컬 회원가입 및 로그인")
+@Tag(name = "인증", description = "CSRF 토큰 발급, 로컬 회원가입, 로그인 및 토큰 갱신")
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
@@ -60,7 +61,7 @@ public class AuthController {
     }
 
     @Operation(summary = "CSRF 토큰 발급", description = "로그인 전에도 호출할 수 있습니다. 응답의 token을 같은 브라우저 세션에서 "
-            + "회원가입·로그인의 X-CSRF-TOKEN 헤더에 입력하세요. 로그인 성공 후에는 다시 발급받습니다.")
+            + "회원가입·로그인·갱신의 X-CSRF-TOKEN 헤더에 입력하세요. 로그인 성공 후에는 다시 발급받습니다.")
     @ApiResponse(responseCode = "200", description = "발급 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = CsrfResponse.class)))
     @GetMapping("/csrf")
     public CsrfResponse csrf(@Parameter(hidden = true) CsrfToken token) {
@@ -112,12 +113,30 @@ public class AuthController {
         // CSRF 가 필요한 이유 -> 브라우저 요청에 쿠키가 자동으로 같이 전달되는 것을 악용한 공격을 방지하기 위해
         // 로그인 성공 후 기존 CSRF 토큰을 무효화한다. -> 사용자의 인증 상태가 변경되기 때문
         csrfTokenRepository.saveToken(null, request, response);
-        return ResponseEntity.ok()
-                // Refresh Token은 인증 API 경로에서만 전송되도록 제한한다.
-                .header(HttpHeaders.SET_COOKIE,
-                        cookie("accessToken", tokens.accessToken(), "/api/v1", tokens.accessExpiresAt()),
-                        cookie("refreshToken", tokens.refreshToken(), "/api/v1/auth", tokens.refreshExpiresAt()))
-                .body(new UserResponse(userId));
+        return ResponseEntity.ok().headers(authCookies(tokens)).body(new UserResponse(userId));
+    }
+
+    @Operation(summary = "토큰 갱신", description = "Access Token이 없거나 만료된 경우에도 유효한 Refresh Token으로 갱신할 수 있습니다. "
+            + "같은 토큰으로 동시에 요청하면 한 번만 성공하고, 후속 요청은 세션을 폐기합니다. 첫 성공 응답의 새 Refresh Token도 무효화됩니다.", parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true, description = "같은 브라우저 세션에서 GET /api/v1/auth/csrf로 발급받은 token", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "204", description = "갱신 성공", headers = @Header(name = "Set-Cookie", description = "새 accessToken과 refreshToken 각각의 Set-Cookie 헤더", schema = @Schema(type = "string")), content = @Content)
+    @ApiResponse(responseCode = "401", description = "Refresh Token 누락·만료·무효 또는 재사용 (UNAUTHENTICATED)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "CSRF 토큰 누락 또는 불일치 (CSRF_INVALID)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "500", description = "서버 또는 토큰 상태 저장 오류 (INTERNAL_ERROR)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @PostMapping("/refresh")
+    public ResponseEntity<Void> refresh(
+            @Parameter(name = "refreshToken", in = ParameterIn.COOKIE, required = true, description = "현재 로그인 세션의 갱신 토큰", schema = @Schema(type = "string")) @CookieValue(name = "refreshToken", required = false) String refreshToken) {
+        IssuedTokens tokens = tokenService.refresh(refreshToken);
+        return ResponseEntity.noContent().headers(authCookies(tokens)).build();
+    }
+
+    private HttpHeaders authCookies(IssuedTokens tokens) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add(HttpHeaders.SET_COOKIE,
+                cookie("accessToken", tokens.accessToken(), "/api/v1", tokens.accessExpiresAt()));
+        // Refresh Token은 인증 API 경로에서만 전송되도록 제한한다.
+        headers.add(HttpHeaders.SET_COOKIE,
+                cookie("refreshToken", tokens.refreshToken(), "/api/v1/auth", tokens.refreshExpiresAt()));
+        return headers;
     }
 
     private String cookie(String name, String value, String path, Instant expiresAt) {

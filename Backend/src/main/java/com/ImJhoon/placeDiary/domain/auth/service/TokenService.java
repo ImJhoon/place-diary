@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.ImJhoon.placeDiary.domain.auth.repository.TokenStateRepository;
+import com.ImJhoon.placeDiary.domain.auth.repository.TokenStateRepository.RotatedSession;
 import com.ImJhoon.placeDiary.global.exception.ApiException;
 import com.ImJhoon.placeDiary.global.exception.ErrorCode;
 import com.nimbusds.jose.JOSEException;
@@ -62,12 +63,50 @@ public class TokenService {
         Instant accessExpiresAt = issuedAt.plus(ACCESS_LIFETIME);
         Instant absoluteExpiresAt = issuedAt.plus(SESSION_LIFETIME);
         Instant refreshExpiresAt = refreshExpiresAt(issuedAt, absoluteExpiresAt);
+        String refreshToken = newRefreshToken();
+        String accessToken = signAccessToken(userId, issuedAt, accessExpiresAt);
+
+        // 저장소 등록에 실패하면 토큰 발급을 완료하지 않는다.
+        tokenStateRepository.register(userId, UUID.randomUUID(), hash(refreshToken), absoluteExpiresAt,
+                refreshExpiresAt);
+        return new IssuedTokens(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt);
+    }
+
+    public IssuedTokens refresh(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new ApiException(ErrorCode.UNAUTHENTICATED);
+        }
+
+        Instant issuedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant accessExpiresAt = issuedAt.plus(ACCESS_LIFETIME);
+        String nextRefreshToken = newRefreshToken();
+        RotatedSession session = tokenStateRepository
+                .rotate(hash(refreshToken), hash(nextRefreshToken), idleExpiresAt(issuedAt))
+                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED));
+
+        String accessToken = signAccessToken(session.userId(), issuedAt, accessExpiresAt);
+        // Redis에서 적용한 만료 시각을 그대로 반환해 쿠키와 저장 상태의 만료 기준을 맞춘다.
+        return new IssuedTokens(accessToken, accessExpiresAt, nextRefreshToken, session.refreshExpiresAt());
+    }
+
+    static Instant refreshExpiresAt(Instant issuedAt, Instant absoluteExpiresAt) {
+        // 갱신해도 최초 로그인 시 정해진 절대 만료 시각은 연장하지 않는다.
+        Instant idleExpiry = idleExpiresAt(issuedAt);
+        return idleExpiry.isBefore(absoluteExpiresAt) ? idleExpiry : absoluteExpiresAt;
+    }
+
+    private static Instant idleExpiresAt(Instant issuedAt) {
+        return issuedAt.plus(IDLE_TIMEOUT);
+    }
+
+    private String newRefreshToken() {
+        // Refresh Token 원문은 쿠키로 전달하고 저장소에는 SHA-256 해시를 사용한다.
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes());
+    }
+
+    private String signAccessToken(UUID userId, Instant issuedAt, Instant accessExpiresAt) {
         // jti는 JWT 한 개만 식별한다. 로그인 세션은 토큰 교체와 무관한 별도 ID를 쓴다.
         String accessId = UUID.randomUUID().toString();
-        byte[] refreshBytes = randomBytes();
-        String refreshToken = Base64.getUrlEncoder().withoutPadding().encodeToString(refreshBytes);
-        // Refresh Token 원문은 쿠키로 전달하고 저장소에는 SHA-256 해시를 사용한다.
-        String refreshHash = hash(refreshToken);
 
         // 사용자, 토큰 식별자, 발급자, 대상 및 유효기간을 서명으로 보호한다.
         JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
@@ -86,15 +125,7 @@ public class TokenService {
             throw new ApiException(ErrorCode.INTERNAL_ERROR);
         }
 
-        // 저장소 등록에 실패하면 토큰 발급을 완료하지 않는다.
-        tokenStateRepository.register(userId, UUID.randomUUID(), refreshHash, absoluteExpiresAt, refreshExpiresAt);
-        return new IssuedTokens(jwt.serialize(), accessExpiresAt, refreshToken, refreshExpiresAt);
-    }
-
-    static Instant refreshExpiresAt(Instant issuedAt, Instant absoluteExpiresAt) {
-        // 갱신해도 최초 로그인 시 정해진 절대 만료 시각은 연장하지 않는다.
-        Instant idleExpiresAt = issuedAt.plus(IDLE_TIMEOUT);
-        return idleExpiresAt.isBefore(absoluteExpiresAt) ? idleExpiresAt : absoluteExpiresAt;
+        return jwt.serialize();
     }
 
     private byte[] randomBytes() {
