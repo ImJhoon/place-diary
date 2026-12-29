@@ -123,6 +123,7 @@ Access Token은 JWT 자체로 검증한다. Redis에서는 Refresh Token 세션�
 `POST /auth/refresh`
 
 - `refreshToken` 쿠키가 필요하며 요청 본문은 없다.
+- 같은 HTTP 세션에서 발급한 CSRF 토큰을 `X-CSRF-TOKEN` 헤더에 보낸다. 로그인 직후에는 [CSRF 토큰을 다시 발급](#csrf-토큰-발급)받는다.
 - `accessToken` 쿠키가 없거나 만료된 경우에도 갱신할 수 있다.
 - 갱신해도 최초 로그인 기준의 절대 만료 시각은 연장되지 않는다. [토큰 유효기간](../policies/로그인_정책.md#유효기간)
 
@@ -131,6 +132,7 @@ Access Token은 JWT 자체로 검증한다. Redis에서는 Refresh Token 세션�
 | 갱신 성공 | 사용한 Refresh Token을 무효화하고 [두 인증 쿠키](#인증-쿠키와-요청-규칙)를 교체한 뒤 본문 없이 `204 No Content` 반환 |
 | Refresh Token 누락·만료 또는 유효하지 않은 값 | `401 UNAUTHENTICATED` |
 | 이미 교체된 Refresh Token 재사용 | 해당 로그인 세션 전체를 폐기하고 `401 UNAUTHENTICATED` 반환 |
+| CSRF 토큰 누락 또는 불일치 | 토큰을 교체하지 않고 `403 CSRF_INVALID` 반환 |
 
 같은 Refresh Token으로 여러 요청을 동시에 보내면 첫 갱신이 성공한 뒤 후속 요청이 [재사용으로 처리](../policies/로그인_정책.md#refresh-token-재사용-탐지)된다. 이때 첫 응답에서 받은 새 Refresh Token도 사용할 수 없으므로 클라이언트는 갱신 요청을 한 번에 하나만 보낸다.
 

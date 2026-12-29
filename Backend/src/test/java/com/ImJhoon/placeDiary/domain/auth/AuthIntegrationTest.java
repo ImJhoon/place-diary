@@ -6,22 +6,29 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+
+import jakarta.servlet.http.Cookie;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -48,7 +55,10 @@ import org.springframework.test.web.servlet.ResultActions;
 import com.ImJhoon.placeDiary.domain.auth.repository.TokenStateRepository;
 import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
 import tools.jackson.databind.ObjectMapper;
@@ -61,6 +71,16 @@ class AuthIntegrationTest {
 
     private static final String AUTH = "/api/v1/auth";
     private static final String PASSWORD = "Example!123";
+    private static final RedisScript<Long> REDIS_MILLIS = RedisScript.of("""
+            local t = redis.call('TIME')
+            return tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+            """, Long.class);
+    private static final RedisScript<Long> EXPIRES_AT = RedisScript.of("return redis.call('PEXPIRETIME', KEYS[1])",
+            Long.class);
+    private static final RedisScript<Long> UPDATE_ABSOLUTE_EXPIRY = RedisScript.of("""
+            redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
+            return 1
+            """, Long.class);
 
     private final MockMvc mvc;
     private final ObjectMapper mapper;
@@ -70,6 +90,7 @@ class AuthIntegrationTest {
     private final TokenStateRepository tokenStates;
     private final String prefix = "it-" + UUID.randomUUID();
     private final String email = prefix + "@example.com";
+    private final Set<String> issuedRedisKeys = ConcurrentHashMap.newKeySet();
 
     @Autowired
     AuthIntegrationTest(MockMvc mvc, ObjectMapper mapper, JdbcTemplate jdbc, PasswordEncoder passwordEncoder,
@@ -84,20 +105,168 @@ class AuthIntegrationTest {
 
     @AfterEach
     void cleanUp() {
-        // 테스트별 이메일 접두사를 기준으로 해당 테스트가 만든 데이터만 정리한다.
-        List<String> users = jdbc.queryForList("select id::text from users where email like ?", String.class,
-                prefix + "%");
-        for (String key : redis.keys("auth:session:*")) {
-            String value = redis.opsForValue().get(key);
-            if (value == null) {
-                continue;
-            }
-            String[] fields = value.split(":");
-            if (users.contains(fields[0])) {
-                redis.delete(List.of(key, "auth:refresh:" + fields[1]));
-            }
+        // 폐기된 세션의 해시 조회 키도 각 발급 응답에서 수집한 목록으로 정리한다.
+        if (!issuedRedisKeys.isEmpty()) {
+            redis.delete(issuedRedisKeys);
         }
         jdbc.update("delete from users where email like ?", prefix + "%");
+    }
+
+    @Test
+    void swaggerDocumentsRefreshCookiesCsrfAndResponses() throws Exception {
+        String operation = "$.paths['/api/v1/auth/refresh'].post";
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".requestBody").doesNotExist())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'refreshToken' && @.in == 'cookie' "
+                        + "&& @.required == true)]").isNotEmpty())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'X-CSRF-TOKEN' && @.in == 'header' "
+                        + "&& @.required == true)]").isNotEmpty())
+                .andExpect(jsonPath(operation + ".responses['204'].headers['Set-Cookie']").exists())
+                .andExpect(jsonPath(operation + ".responses['204'].content").doesNotExist())
+                .andExpect(jsonPath(operation + ".responses['401']").exists())
+                .andExpect(jsonPath(operation + ".responses['403']").exists())
+                .andExpect(jsonPath(operation + ".description")
+                        .value(org.hamcrest.Matchers.containsString("후속 요청은 세션을 폐기합니다")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refreshReplacesCookiesWithMissingOrExpiredAccessToken(boolean sendExpiredAccess) throws Exception {
+        CsrfSession beforeLogin = csrf();
+        register(beforeLogin, email, PASSWORD).andExpect(status().isCreated());
+        MvcResult loginResult = login(beforeLogin, email, PASSWORD).andExpect(status().isOk()).andReturn();
+        Cookie originalRefresh = refreshCookie(loginResult);
+        CsrfSession afterLogin = csrf(beforeLogin.session());
+
+        // CSRF 검증에 실패한 요청으로는 토큰이 교체되지 않는다.
+        mvc.perform(post(AUTH + "/refresh").session(afterLogin.session()).cookie(originalRefresh))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mvc.perform(post(AUTH + "/refresh").session(afterLogin.session()).cookie(originalRefresh).header("X-CSRF-TOKEN",
+                "invalid")).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+
+        Cookie[] requestCookies = sendExpiredAccess
+                ? new Cookie[]{originalRefresh, expiredAccessCookie(json(loginResult, "$.id"))}
+                : new Cookie[]{originalRefresh};
+        MvcResult result = refresh(afterLogin, requestCookies).andExpect(status().isNoContent())
+                .andExpect(content().string("")).andReturn();
+        List<String> cookies = result.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+        assertThat(cookies).hasSize(2);
+        assertThat(cookie(cookies, "accessToken")).contains("HttpOnly", "SameSite=Lax", "Secure", "Path=/api/v1;");
+        assertThat(cookie(cookies, "refreshToken")).contains("HttpOnly", "SameSite=Lax", "Secure",
+                "Path=/api/v1/auth;");
+        Cookie newRefresh = refreshCookie(result);
+        assertThat(newRefresh.getValue()).isNotEqualTo(originalRefresh.getValue());
+        SignedJWT access = SignedJWT.parse(cookieValue(cookie(cookies, "accessToken")));
+        assertThat(access.verify(new MACVerifier(new byte[32]))).isTrue();
+        JWTClaimsSet claims = access.getJWTClaimsSet();
+        assertThat(claims.getSubject()).isEqualTo(json(loginResult, "$.id"));
+        assertThat(Duration.between(claims.getIssueTime().toInstant(), claims.getExpirationTime().toInstant()))
+                .isEqualTo(Duration.ofMinutes(15));
+        SignedJWT loginAccess = SignedJWT.parse(
+                cookieValue(cookie(loginResult.getResponse().getHeaders(HttpHeaders.SET_COOKIE), "accessToken")));
+        assertThat(claims.getJWTID()).isNotEqualTo(loginAccess.getJWTClaimsSet().getJWTID());
+
+        assertUnauthenticated(refresh(afterLogin, originalRefresh));
+        assertUnauthenticated(refresh(afterLogin, newRefresh));
+    }
+
+    @Test
+    void refreshWithoutCookieReturnsUnauthenticated() throws Exception {
+        CsrfSession session = csrf();
+        assertUnauthenticated(refresh(session));
+        assertUnauthenticated(refresh(session, new Cookie("refreshToken", UUID.randomUUID().toString())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refreshSucceedsBeforeDeadlineAndIsRejectedAtDeadline(boolean absoluteDeadline) throws Exception {
+        CsrfSession beforeLogin = csrf();
+        register(beforeLogin, email, PASSWORD).andExpect(status().isCreated());
+        MvcResult loginResult = login(beforeLogin, email, PASSWORD).andExpect(status().isOk()).andReturn();
+        CsrfSession session = csrf(beforeLogin.session());
+        Cookie previous = refreshCookie(loginResult);
+        long upcomingDeadline = redisMillis() + 3_000;
+        setRefreshDeadline(previous, upcomingDeadline, absoluteDeadline);
+
+        MvcResult result = refresh(session, previous).andExpect(status().isNoContent()).andReturn();
+        Cookie replacement = refreshCookie(result);
+        String replacementKey = refreshKey(replacement);
+        String sessionKey = "auth:session:" + redis.opsForValue().get(replacementKey);
+        Long expiry = redis.execute(EXPIRES_AT, List.of(replacementKey));
+        assertThat(expiry).isEqualTo(redis.execute(EXPIRES_AT, List.of(sessionKey)));
+        if (absoluteDeadline) {
+            assertThat(expiry).isEqualTo(upcomingDeadline);
+        } else {
+            String access = cookieValue(cookie(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE), "accessToken"));
+            Instant issuedAt = SignedJWT.parse(access).getJWTClaimsSet().getIssueTime().toInstant();
+            assertThat(expiry).isEqualTo(issuedAt.plus(Duration.ofDays(14)).toEpochMilli());
+        }
+        long maxAge = maxAge(cookie(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE), "refreshToken"));
+        long remainingSeconds = Math.max(0, expiry / 1_000 - redisMillis() / 1_000);
+        assertThat(maxAge).isBetween(Math.max(0, remainingSeconds - 1), remainingSeconds + 1);
+
+        setRefreshDeadline(replacement, redisMillis(), absoluteDeadline);
+        assertUnauthenticated(refresh(session, replacement));
+    }
+
+    @Test
+    void replayAfterOriginalIdleDeadlineOnlyRevokesTheAssociatedLogin() throws Exception {
+        CsrfSession first = csrf();
+        register(first, email, PASSWORD).andExpect(status().isCreated());
+        Cookie original = refreshCookie(login(first, email, PASSWORD).andExpect(status().isOk()).andReturn());
+        CsrfSession second = csrf();
+        Cookie independent = refreshCookie(login(second, email, PASSWORD).andExpect(status().isOk()).andReturn());
+        CsrfSession renewedFirst = csrf(first.session());
+        CsrfSession renewedSecond = csrf(second.session());
+
+        long originalDeadline = redisMillis() + 2_000;
+        setRefreshDeadline(original, originalDeadline, false);
+        Cookie middle = refreshCookie(refresh(renewedFirst, original).andExpect(status().isNoContent()).andReturn());
+        Cookie latest = refreshCookie(refresh(renewedFirst, middle).andExpect(status().isNoContent()).andReturn());
+        Thread.sleep(Math.max(0L, originalDeadline - redisMillis() + 10));
+        assertThat(redisMillis()).isGreaterThanOrEqualTo(originalDeadline);
+
+        assertUnauthenticated(refresh(renewedFirst, original));
+        assertUnauthenticated(refresh(renewedFirst, latest));
+        refresh(renewedSecond, independent).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void concurrentHttpRefreshOnlySucceedsOnceAndRevokesTheReplacement() throws Exception {
+        CsrfSession beforeLogin = csrf();
+        register(beforeLogin, email, PASSWORD).andExpect(status().isCreated());
+        Cookie original = refreshCookie(login(beforeLogin, email, PASSWORD).andExpect(status().isOk()).andReturn());
+        CsrfSession session = csrf(beforeLogin.session());
+        var executor = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return refresh(session, original).andReturn();
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return refresh(session, original).andReturn();
+            });
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            MvcResult left = first.get(10, TimeUnit.SECONDS);
+            MvcResult right = second.get(10, TimeUnit.SECONDS);
+            assertThat(List.of(left.getResponse().getStatus(), right.getResponse().getStatus()))
+                    .containsExactlyInAnyOrder(204, 401);
+            MvcResult success = left.getResponse().getStatus() == 204 ? left : right;
+            MvcResult rejection = success == left ? right : left;
+            assertThat(json(rejection, "$.code")).isEqualTo("UNAUTHENTICATED");
+            assertUnauthenticated(refresh(session, refreshCookie(success)));
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test
@@ -288,8 +457,7 @@ class AuthIntegrationTest {
         assertThat(Duration.between(claims.getIssueTime().toInstant(), claims.getExpirationTime().toInstant()))
                 .isEqualTo(Duration.ofMinutes(15));
 
-        String hash = HexFormat.of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(refresh.getBytes(StandardCharsets.US_ASCII)));
+        String hash = refreshHash(refresh);
         assertThat(claims.getJWTID()).isNotBlank();
         String refreshKey = "auth:refresh:" + hash;
         String sessionId = redis.opsForValue().get(refreshKey);
@@ -365,7 +533,76 @@ class AuthIntegrationTest {
     }
 
     private ResultActions login(CsrfSession csrf, String identifier, String password) throws Exception {
-        return write("/login", csrf, identifier, password);
+        return write("/login", csrf, identifier, password).andDo(this::rememberIssuedRedisKeys);
+    }
+
+    private ResultActions refresh(CsrfSession csrf, Cookie... cookies) throws Exception {
+        var request = post(AUTH + "/refresh").session(csrf.session()).header("X-CSRF-TOKEN", csrf.token());
+        if (cookies.length > 0) {
+            request.cookie(cookies);
+        }
+        return mvc.perform(request).andDo(this::rememberIssuedRedisKeys);
+    }
+
+    private void rememberIssuedRedisKeys(MvcResult result) throws NoSuchAlgorithmException {
+        for (String value : result.getResponse().getHeaders(HttpHeaders.SET_COOKIE)) {
+            if (!value.startsWith("refreshToken=")) {
+                continue;
+            }
+            String refreshKey = "auth:refresh:" + refreshHash(cookieValue(value));
+            issuedRedisKeys.add(refreshKey);
+            String sessionId = redis.opsForValue().get(refreshKey);
+            if (sessionId != null) {
+                issuedRedisKeys.add("auth:session:" + sessionId);
+            }
+        }
+    }
+
+    private Cookie refreshCookie(MvcResult result) {
+        String setCookie = cookie(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE), "refreshToken");
+        return new Cookie("refreshToken", cookieValue(setCookie));
+    }
+
+    private Cookie expiredAccessCookie(String userId) throws Exception {
+        var claims = new JWTClaimsSet.Builder().subject(userId).issuer("place-diary").audience("place-diary-api")
+                .jwtID(UUID.randomUUID().toString()).issueTime(Date.from(Instant.now().minusSeconds(960)))
+                .expirationTime(Date.from(Instant.now().minusSeconds(60))).build();
+        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+        jwt.sign(new MACSigner(new byte[32]));
+        return new Cookie("accessToken", jwt.serialize());
+    }
+
+    private void assertUnauthenticated(ResultActions result) throws Exception {
+        result.andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+    }
+
+    private String refreshKey(Cookie token) throws NoSuchAlgorithmException {
+        return "auth:refresh:" + refreshHash(token.getValue());
+    }
+
+    private long redisMillis() {
+        return redis.execute(REDIS_MILLIS, List.of());
+    }
+
+    private void setRefreshDeadline(Cookie token, long deadline, boolean absolute) throws NoSuchAlgorithmException {
+        String key = refreshKey(token);
+        String sessionKey = "auth:session:" + redis.opsForValue().get(key);
+        if (absolute) {
+            // TTL을 유지해 Redis 스크립트가 세션 값의 절대 만료 시각을 직접 검사하는지 확인한다.
+            String state = redis.opsForValue().get(sessionKey);
+            redis.execute(UPDATE_ABSOLUTE_EXPIRY, List.of(sessionKey),
+                    state.substring(0, state.lastIndexOf(':') + 1) + deadline);
+        } else {
+            Date expiresAt = new Date(deadline);
+            redis.expireAt(key, expiresAt);
+            redis.expireAt(sessionKey, expiresAt);
+        }
+    }
+
+    private String refreshHash(String refreshToken) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(refreshToken.getBytes(StandardCharsets.US_ASCII)));
     }
 
     private ResultActions write(String path, CsrfSession csrf, String identifier, String password) throws Exception {
