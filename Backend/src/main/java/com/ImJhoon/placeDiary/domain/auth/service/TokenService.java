@@ -89,6 +89,12 @@ public class TokenService {
         return new IssuedTokens(accessToken, accessExpiresAt, nextRefreshToken, session.refreshExpiresAt());
     }
 
+    public void revokeSession(String refreshToken) {
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            tokenStateRepository.revoke(hash(refreshToken));
+        }
+    }
+
     static Instant refreshExpiresAt(Instant issuedAt, Instant absoluteExpiresAt) {
         // 갱신해도 최초 로그인 시 정해진 절대 만료 시각은 연장하지 않는다.
         Instant idleExpiry = idleExpiresAt(issuedAt);

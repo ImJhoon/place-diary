@@ -83,6 +83,29 @@ class AuthRefreshE2ETest {
         }
     }
 
+    @Test
+    void clientRemovesBothCookiesAfterLogout() throws Exception {
+        var cookies = new CookieManager();
+        var client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(5)).build();
+        String credentials = mapper.writeValueAsString(new Credentials(email, "Example!123"));
+        String beforeLogin = csrf(client);
+        assertThat(post(client, "/register", beforeLogin, credentials).statusCode()).isEqualTo(201);
+        assertThat(post(client, "/login", beforeLogin, credentials).statusCode()).isEqualTo(200);
+        String afterLogin = csrf(client);
+        assertThat(post(client, "/refresh", afterLogin, null).statusCode()).isEqualTo(204);
+        assertThat(cookieValue(cookies, "accessToken")).isNotEmpty();
+        assertThat(cookieValue(cookies, "refreshToken")).isNotEmpty();
+
+        HttpResponse<String> logout = post(client, "/logout", afterLogin, null);
+        assertThat(logout.statusCode()).isEqualTo(204);
+        assertThat(logout.body()).isEmpty();
+        assertThat(cookies.getCookieStore().getCookies()).extracting(HttpCookie::getName).doesNotContain("accessToken",
+                "refreshToken");
+        HttpResponse<String> rejected = post(client, "/refresh", csrf(client), null);
+        assertThat(rejected.statusCode()).isEqualTo(401);
+        assertThat(JsonPath.<String>read(rejected.body(), "$.code")).isEqualTo("UNAUTHENTICATED");
+    }
+
     private String csrf(HttpClient client) throws Exception {
         HttpResponse<String> response = client.send(request("/csrf").GET().build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -100,7 +123,10 @@ class AuthRefreshE2ETest {
         HttpResponse<String> response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         for (String header : response.headers().allValues("Set-Cookie")) {
             if (header.startsWith("refreshToken=")) {
-                rememberRefreshKey(HttpCookie.parse(header).get(0).getValue());
+                HttpCookie cookie = HttpCookie.parse(header).get(0);
+                if (cookie.getMaxAge() != 0) {
+                    rememberRefreshKey(cookie.getValue());
+                }
             }
         }
         return response;

@@ -129,20 +129,43 @@ public class AuthController {
         return ResponseEntity.noContent().headers(authCookies(tokens)).build();
     }
 
+    @Operation(summary = "로그아웃", description = "Refresh Token으로 식별한 현재 로그인 세션을 폐기합니다. Access Token과 Refresh Token 쿠키는 모두 선택 사항입니다. "
+            + "성공 후 CSRF 토큰을 다시 발급받아야 합니다.", parameters = {
+                    @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true, description = "같은 브라우저 세션에서 GET /api/v1/auth/csrf로 발급받은 token", schema = @Schema(type = "string")),
+                    @Parameter(name = "accessToken", in = ParameterIn.COOKIE, schema = @Schema(type = "string"))})
+    @ApiResponse(responseCode = "204", description = "로그아웃 성공 (Refresh Token 누락·만료 포함)", headers = @Header(name = "Set-Cookie", description = "accessToken(Path=/api/v1)과 refreshToken(Path=/api/v1/auth) 각각의 만료 헤더. Max-Age=0.", schema = @Schema(type = "string")), content = @Content)
+    @ApiResponse(responseCode = "403", description = "CSRF 토큰 누락 또는 불일치 (CSRF_INVALID)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "500", description = "세션 조회 또는 폐기 오류 (INTERNAL_ERROR)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @Parameter(name = "refreshToken", in = ParameterIn.COOKIE, description = "현재 로그인 세션의 갱신 토큰") @CookieValue(name = "refreshToken", required = false) String refreshToken,
+            HttpServletRequest request, HttpServletResponse response) {
+        tokenService.revokeSession(refreshToken);
+        csrfTokenRepository.saveToken(null, request, response);
+        return ResponseEntity.noContent().headers(authCookies("", Duration.ZERO, "", Duration.ZERO)).build();
+    }
+
     private HttpHeaders authCookies(IssuedTokens tokens) {
+        Instant now = Instant.now();
+        return authCookies(tokens.accessToken(), remainingLifetime(tokens.accessExpiresAt(), now),
+                tokens.refreshToken(), remainingLifetime(tokens.refreshExpiresAt(), now));
+    }
+
+    private HttpHeaders authCookies(String accessToken, Duration accessMaxAge, String refreshToken,
+            Duration refreshMaxAge) {
         HttpHeaders headers = new HttpHeaders();
-        headers.add(HttpHeaders.SET_COOKIE,
-                cookie("accessToken", tokens.accessToken(), "/api/v1", tokens.accessExpiresAt()));
+        headers.add(HttpHeaders.SET_COOKIE, cookie("accessToken", accessToken, "/api/v1", accessMaxAge));
         // Refresh Token은 인증 API 경로에서만 전송되도록 제한한다.
-        headers.add(HttpHeaders.SET_COOKIE,
-                cookie("refreshToken", tokens.refreshToken(), "/api/v1/auth", tokens.refreshExpiresAt()));
+        headers.add(HttpHeaders.SET_COOKIE, cookie("refreshToken", refreshToken, "/api/v1/auth", refreshMaxAge));
         return headers;
     }
 
-    private String cookie(String name, String value, String path, Instant expiresAt) {
-        // 쿠키의 남은 유효기간을 토큰 만료 시각과 맞춘다.
-        long seconds = Math.max(0, expiresAt.getEpochSecond() - Instant.now().getEpochSecond());
+    private Duration remainingLifetime(Instant expiresAt, Instant now) {
+        return Duration.ofSeconds(Math.max(0, expiresAt.getEpochSecond() - now.getEpochSecond()));
+    }
+
+    private String cookie(String name, String value, String path, Duration maxAge) {
         return ResponseCookie.from(name, value).path(path).httpOnly(true).secure(secureCookies).sameSite("Lax")
-                .maxAge(Duration.ofSeconds(seconds)).build().toString();
+                .maxAge(maxAge).build().toString();
     }
 }

@@ -80,6 +80,15 @@ public class TokenStateRepository {
             return userId .. ':' .. expiry
             """, String.class);
 
+    private static final RedisScript<Long> REVOKE = RedisScript.of("""
+            local sessionKey, submittedKey = KEYS[1], KEYS[2]
+            if redis.call('GET', submittedKey) ~= ARGV[1] then
+                return 0
+            end
+            -- 갱신이 먼저 완료되어도 이전 해시가 가리키는 세션을 폐기한다.
+            return redis.call('DEL', sessionKey)
+            """, Long.class);
+
     private final StringRedisTemplate redis;
 
     public void register(UUID userId, UUID sessionId, String refreshHash, Instant absoluteExpiresAt,
@@ -117,6 +126,14 @@ public class TokenStateRepository {
         UUID userId = UUID.fromString(fields[0]);
         Instant refreshExpiresAt = Instant.ofEpochMilli(Long.parseLong(fields[1]));
         return Optional.of(new RotatedSession(userId, refreshExpiresAt));
+    }
+
+    public void revoke(String submittedHash) {
+        String submittedKey = REFRESH_PREFIX + submittedHash;
+        String sessionId = redis.opsForValue().get(submittedKey);
+        if (sessionId != null) {
+            redis.execute(REVOKE, List.of(SESSION_PREFIX + sessionId, submittedKey), sessionId);
+        }
     }
 
     public record RotatedSession(UUID userId, Instant refreshExpiresAt) {
