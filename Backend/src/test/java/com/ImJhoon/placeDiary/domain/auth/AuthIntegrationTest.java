@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -60,6 +62,7 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
@@ -112,6 +115,108 @@ class AuthIntegrationTest {
             redis.delete(issuedRedisKeys);
         }
         jdbc.update("delete from users where email like ?", prefix + "%");
+    }
+
+    @Test
+    void swaggerDocumentsCurrentUserCookieAndResponses() throws Exception {
+        String operation = "$.paths['/api/v1/auth/me'].get";
+        String schema = ".content['application/json'].schema['$ref']";
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".requestBody").doesNotExist())
+                .andExpect(jsonPath(operation + ".parameters[*].name")
+                        .value(org.hamcrest.Matchers.contains("accessToken")))
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'accessToken' && @.in == 'cookie' "
+                        + "&& @.required == true)]").isNotEmpty())
+                .andExpect(
+                        jsonPath(operation + ".responses['200']" + schema).value("#/components/schemas/UserResponse"))
+                .andExpect(
+                        jsonPath(operation + ".responses['401']" + schema).value("#/components/schemas/ErrorResponse"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"algorithm", "signature", "malformed", "missing-issuer", "missing-audience",
+            "missing-expiration", "missing-subject", "issuer", "audience", "subject", "short-subject", "expired"})
+    void currentUserRejectsInvalidAccessTokens(String defect) throws Exception {
+        var claims = new JWTClaimsSet.Builder().issuer("place-diary").audience("place-diary-api")
+                .subject(UUID.randomUUID().toString()).expirationTime(Date.from(Instant.now().plusSeconds(60)));
+        switch (defect) {
+            case "missing-issuer" -> claims.issuer(null);
+            case "missing-audience" -> claims.audience((String) null);
+            case "missing-expiration" -> claims.expirationTime(null);
+            case "missing-subject" -> claims.subject(null);
+            case "issuer" -> claims.issuer("another-issuer");
+            case "audience" -> claims.audience("another-service");
+            case "subject" -> claims.subject("invalid-uuid");
+            case "short-subject" -> claims.subject("1-1-1-1-1");
+            case "expired" -> claims.expirationTime(Date.from(Instant.now().minusSeconds(60)));
+            default -> {
+            }
+        }
+        String rawToken = switch (defect) {
+            case "algorithm" -> signAccessToken(claims.build(), JWSAlgorithm.HS384, 48);
+            case "malformed" -> "not-a-jwt";
+            case "signature" -> {
+                String token = signAccessToken(claims.build(), JWSAlgorithm.HS256, 32);
+                byte[] signature = SignedJWT.parse(token).getSignature().decode();
+                signature[0] ^= 1;
+                yield token.substring(0, token.lastIndexOf('.') + 1) + Base64URL.encode(signature);
+            }
+            default -> signAccessToken(claims.build(), JWSAlgorithm.HS256, 32);
+        };
+
+        assertUnauthenticated(mvc.perform(get(AUTH + "/me").cookie(new Cookie("accessToken", rawToken))));
+    }
+
+    @Test
+    void currentUserAuthenticatesWithoutRedisCalls() throws Exception {
+        CsrfSession csrf = csrf();
+        register(csrf, email, PASSWORD).andExpect(status().isCreated());
+        MvcResult login = login(csrf, email, PASSWORD).andExpect(status().isOk()).andReturn();
+        String id = json(login, "$.id");
+        clearInvocations(redis, tokenStates);
+
+        mvc.perform(get(AUTH + "/me").cookie(accessCookie(login))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id));
+
+        verifyNoInteractions(redis, tokenStates);
+    }
+
+    @Test
+    void currentUserUsesOnlyTheTokenFromTheCurrentRequest() throws Exception {
+        CsrfSession browser = csrf();
+        String secondEmail = prefix + "-second@example.com";
+        register(browser, email, PASSWORD).andExpect(status().isCreated());
+        register(browser, secondEmail, PASSWORD).andExpect(status().isCreated());
+        MvcResult first = login(browser, email, PASSWORD).andExpect(status().isOk()).andReturn();
+        MvcResult second = login(csrf(browser.session()), secondEmail, PASSWORD).andExpect(status().isOk()).andReturn();
+        String firstId = json(first, "$.id");
+        String secondId = json(second, "$.id");
+        assertThat(firstId).isNotEqualTo(secondId);
+
+        mvc.perform(get(AUTH + "/me").session(browser.session()).cookie(accessCookie(first))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(firstId));
+        mvc.perform(get(AUTH + "/me").session(browser.session()).cookie(accessCookie(second)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(secondId));
+        assertUnauthenticated(mvc.perform(get(AUTH + "/me").session(browser.session())));
+    }
+
+    @Test
+    void loginWithExpiredAccessTokenAndValidCsrfIssuesFreshCookies() throws Exception {
+        CsrfSession csrf = csrf();
+        MvcResult account = register(csrf, email, PASSWORD).andExpect(status().isCreated()).andReturn();
+        String id = json(account, "$.id");
+        Cookie expired = expiredAccessCookie(id);
+
+        MvcResult login = mvc
+                .perform(post(AUTH + "/login").session(csrf.session()).header("X-CSRF-TOKEN", csrf.token())
+                        .cookie(expired).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("identifier", email, "password", PASSWORD))))
+                .andDo(this::rememberIssuedRedisKeys).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id))
+                .andReturn();
+        Cookie access = accessCookie(login);
+        assertThat(access.getValue()).isNotEqualTo(expired.getValue());
+        assertThat(refreshCookie(login).getValue()).isNotEmpty();
+        mvc.perform(get(AUTH + "/me").cookie(access)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
     }
 
     @Test
@@ -738,13 +843,22 @@ class AuthIntegrationTest {
         return new Cookie("refreshToken", cookieValue(setCookie));
     }
 
+    private Cookie accessCookie(MvcResult result) {
+        String setCookie = cookie(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE), "accessToken");
+        return new Cookie("accessToken", cookieValue(setCookie));
+    }
+
+    private String signAccessToken(JWTClaimsSet claims, JWSAlgorithm algorithm, int keyBytes) throws Exception {
+        var jwt = new SignedJWT(new JWSHeader(algorithm), claims);
+        jwt.sign(new MACSigner(new byte[keyBytes]));
+        return jwt.serialize();
+    }
+
     private Cookie expiredAccessCookie(String userId) throws Exception {
         var claims = new JWTClaimsSet.Builder().subject(userId).issuer("place-diary").audience("place-diary-api")
                 .jwtID(UUID.randomUUID().toString()).issueTime(Date.from(Instant.now().minusSeconds(960)))
                 .expirationTime(Date.from(Instant.now().minusSeconds(60))).build();
-        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
-        jwt.sign(new MACSigner(new byte[32]));
-        return new Cookie("accessToken", jwt.serialize());
+        return new Cookie("accessToken", signAccessToken(claims, JWSAlgorithm.HS256, 32));
     }
 
     private void assertUnauthenticated(ResultActions result) throws Exception {

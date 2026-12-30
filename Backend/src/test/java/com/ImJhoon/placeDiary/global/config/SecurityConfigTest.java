@@ -13,13 +13,17 @@ import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.ImJhoon.placeDiary.global.security.AccessTokenService;
+
 @WebMvcTest(SecurityConfigTest.RefreshEndpoint.class)
-@Import({SecurityConfig.class, SecurityConfigTest.RefreshEndpoint.class})
+@Import({SecurityConfig.class, AccessTokenService.class, SecurityConfigTest.RefreshEndpoint.class})
+@ActiveProfiles("test")
 class SecurityConfigTest {
 
     private static final String REFRESH_PATH = "/api/v1/auth/refresh";
