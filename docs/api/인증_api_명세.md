@@ -156,6 +156,8 @@ Access Token은 JWT 자체로 검증한다. Redis에서는 Refresh Token 세션�
 | 로그아웃 성공 (Refresh Token 누락·만료 포함) | 두 인증 쿠키를 만료시키고 본문 없이 `204 No Content` 반환 |
 | Redis 오류로 세션 조회 또는 폐기 실패 | `500 INTERNAL_ERROR` |
 
+성공하면 `accessToken`은 `/api/v1`, `refreshToken`은 `/api/v1/auth` 경로에서 각각 `Max-Age=0`으로 만료시킨다.
+
 로그아웃 전에 복사된 Access Token은 만료 시각까지 유효할 수 있다. Refresh Token이 없어 식별할 수 없는 세션은 서버에 남을 수 있다.
 
 ## 구현 전 결정 사항

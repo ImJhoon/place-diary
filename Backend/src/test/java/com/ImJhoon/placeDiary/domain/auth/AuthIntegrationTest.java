@@ -2,6 +2,7 @@ package com.ImJhoon.placeDiary.domain.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -21,6 +22,7 @@ import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -66,7 +68,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@MockitoSpyBean(types = TokenStateRepository.class)
+@MockitoSpyBean(types = {TokenStateRepository.class, StringRedisTemplate.class})
 class AuthIntegrationTest {
 
     private static final String AUTH = "/api/v1/auth";
@@ -516,6 +518,179 @@ class AuthIntegrationTest {
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
                 .andExpect(jsonPath("$.fieldErrors").isEmpty()).andReturn();
         assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"valid", "missing", "expired"})
+    void logoutExpiresBothCookiesAndRevokesOnlyTheCurrentSession(String accessState) throws Exception {
+        register(csrf(), email, PASSWORD).andExpect(status().isCreated());
+        MvcResult signedIn = login(csrf(), email, PASSWORD).andExpect(status().isOk()).andReturn();
+        Cookie current = refreshCookie(signedIn);
+        Cookie independent = loginForRefresh();
+        String sessionKey = "auth:session:" + redis.opsForValue().get(refreshKey(current));
+        CsrfSession request = csrf();
+        switch (accessState) {
+            case "valid" -> expiredLogoutCookies(logout(request, current, new Cookie("accessToken",
+                    cookieValue(cookie(signedIn.getResponse().getHeaders(HttpHeaders.SET_COOKIE), "accessToken")))));
+            case "expired" ->
+                expiredLogoutCookies(logout(request, current, expiredAccessCookie(json(signedIn, "$.id"))));
+            case "missing" -> expiredLogoutCookies(logout(request, current));
+            default -> throw new IllegalArgumentException(accessState);
+        }
+        assertThat(redis.hasKey(sessionKey)).isFalse();
+        assertUnauthenticated(refresh(csrf(), current));
+        refresh(csrf(), independent).andExpect(status().isNoContent());
+        mvc.perform(post(AUTH + "/logout").session(request.session()).header("X-CSRF-TOKEN", request.token()))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+    }
+
+    @Test
+    void logoutSucceedsWithoutAnIdentifiableSessionAndOnRepeat() throws Exception {
+        register(csrf(), email, PASSWORD).andExpect(status().isCreated());
+        Cookie independent = loginForRefresh();
+        Cookie expired = loginForRefresh();
+        setRefreshDeadline(expired, redisMillis() - 1, false);
+        assertThat(redis.hasKey(refreshKey(expired))).isFalse();
+        expiredLogoutCookies(logout(csrf()));
+        expiredLogoutCookies(logout(csrf(), new Cookie("refreshToken", "unregistered")));
+        expiredLogoutCookies(logout(csrf(), expired));
+        refresh(csrf(), independent).andExpect(status().isNoContent());
+        Cookie repeated = loginForRefresh();
+        CsrfSession first = csrf();
+        expiredLogoutCookies(logout(first, repeated));
+        expiredLogoutCookies(logout(csrf(first.session()), repeated));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectedLogoutDoesNotRevokeSession(boolean sendInvalidCsrf) throws Exception {
+        register(csrf(), email, PASSWORD).andExpect(status().isCreated());
+        Cookie token = loginForRefresh();
+        CsrfSession csrf = csrf();
+        var request = post(AUTH + "/logout").session(csrf.session()).cookie(token);
+        if (sendInvalidCsrf) {
+            request.header("X-CSRF-TOKEN", "invalid");
+        }
+        mvc.perform(request).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        refresh(csrf, token).andExpect(status().isNoContent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void redisFailureDuringLogoutReturnsInternalError(boolean duringDelete) throws Exception {
+        register(csrf(), email, PASSWORD).andExpect(status().isCreated());
+        Cookie token = loginForRefresh();
+        if (duringDelete) {
+            doThrow(new DataAccessResourceFailureException("test Redis delete failure")).when(redis)
+                    .execute(any(RedisScript.class), anyList(), anyString());
+        } else {
+            String key = refreshKey(token);
+            redis.delete(key);
+            redis.opsForList().rightPush(key, "wrong-lookup-type");
+        }
+        logout(csrf(), token).andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+    }
+
+    @Test
+    void concurrentLogoutAndRefreshLeaveNoActiveToken() throws Exception {
+        register(csrf(), email, PASSWORD).andExpect(status().isCreated());
+        Cookie token = loginForRefresh();
+        CsrfSession logoutCsrf = csrf();
+        CsrfSession refreshCsrf = csrf();
+        var executor = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try {
+            var logoutResult = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                expiredLogoutCookies(logout(logoutCsrf, token));
+                return null;
+            });
+            var refreshResult = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return refresh(refreshCsrf, token).andReturn();
+            });
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            logoutResult.get(10, TimeUnit.SECONDS);
+            MvcResult result = refreshResult.get(10, TimeUnit.SECONDS);
+            assertThat(result.getResponse().getStatus()).isIn(204, 401);
+            if (result.getResponse().getStatus() == 204) {
+                assertUnauthenticated(refresh(refreshCsrf, refreshCookie(result)));
+            } else {
+                assertThat(json(result, "$.code")).isEqualTo("UNAUTHENTICATED");
+            }
+            assertUnauthenticated(refresh(refreshCsrf, token));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void logoutKeepsSessionsIsolatedAcrossSeededRotationOrders() throws Exception {
+        register(csrf(), email, PASSWORD).andExpect(status().isCreated());
+        Random random = new Random(29016);
+        CsrfSession refreshCsrf = csrf();
+        for (int scenario = 0; scenario < 12; scenario++) {
+            Cookie[] original = {loginForRefresh(), loginForRefresh()};
+            Cookie[] active = original.clone();
+            int revoked = random.nextInt(2);
+            for (int step = 0; step < 3; step++) {
+                int index = random.nextInt(2);
+                active[index] = refreshCookie(
+                        refresh(refreshCsrf, active[index]).andExpect(status().isNoContent()).andReturn());
+            }
+            Cookie submitted = random.nextBoolean() ? original[revoked] : active[revoked];
+            expiredLogoutCookies(logout(csrf(), submitted));
+            assertUnauthenticated(refresh(refreshCsrf, active[revoked]));
+            refresh(refreshCsrf, active[1 - revoked]).andExpect(status().isNoContent());
+        }
+    }
+
+    @Test
+    void swaggerDocumentsLogoutCookiesCsrfAndResponses() throws Exception {
+        String operation = "$.paths['/api/v1/auth/logout'].post";
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".requestBody").doesNotExist())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'X-CSRF-TOKEN' && @.in == 'header' "
+                        + "&& @.required == true)]").isNotEmpty())
+                .andExpect(jsonPath(operation + ".parameters[?(@.in == 'cookie')].name")
+                        .value(org.hamcrest.Matchers.containsInAnyOrder("accessToken", "refreshToken")))
+                .andExpect(jsonPath(operation + ".parameters[?(@.in == 'cookie' && @.required == true)]").isEmpty())
+                .andExpect(jsonPath(operation + ".responses['204'].headers['Set-Cookie'].description").value(
+                        org.hamcrest.Matchers.allOf(org.hamcrest.Matchers.containsString("accessToken(Path=/api/v1)"),
+                                org.hamcrest.Matchers.containsString("refreshToken(Path=/api/v1/auth)"),
+                                org.hamcrest.Matchers.containsString("Max-Age=0"))))
+                .andExpect(jsonPath(operation + ".responses['204'].content").doesNotExist())
+                .andExpect(jsonPath(operation + ".responses['403'].content['application/json']").exists())
+                .andExpect(jsonPath(operation + ".responses['500'].content['application/json']").exists());
+    }
+
+    private Cookie loginForRefresh() throws Exception {
+        return refreshCookie(login(csrf(), email, PASSWORD).andExpect(status().isOk()).andReturn());
+    }
+
+    private ResultActions logout(CsrfSession csrf, Cookie... cookies) throws Exception {
+        var request = post(AUTH + "/logout").session(csrf.session()).header("X-CSRF-TOKEN", csrf.token());
+        if (cookies.length > 0) {
+            request.cookie(cookies);
+        }
+        return mvc.perform(request);
+    }
+
+    private void expiredLogoutCookies(ResultActions result) throws Exception {
+        List<String> cookies = result.andExpect(status().isNoContent()).andExpect(content().string("")).andReturn()
+                .getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+        assertThat(cookies).hasSize(2);
+        assertThat(cookie(cookies, "accessToken")).startsWith("accessToken=;").contains("Path=/api/v1;", "Max-Age=0",
+                "HttpOnly", "SameSite=Lax");
+        assertThat(cookie(cookies, "refreshToken")).startsWith("refreshToken=;").contains("Path=/api/v1/auth;",
+                "Max-Age=0", "HttpOnly", "SameSite=Lax");
     }
 
     private CsrfSession csrf() throws Exception {
