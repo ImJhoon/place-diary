@@ -15,6 +15,7 @@
 | C4 | 계정 A, 계정 B, 인증 쿠키 없는 요청 순서로 조회 시 각각 A의 ID, B의 ID, 401 반환 | 3, 4, 6 | 12 |
 | C5 | 만료된 Access Token을 포함한 로그인·갱신·로그아웃 허용 및 쓰기 요청의 CSRF 검증 유지 | 4, 5 | 13, 14 |
 | C6 | 만료·변조·잘못된 클레임·사용자 분리·Redis 미조회에 대한 자동화 테스트로 결함 감지 | 1, 2, 3, 4, 6 | 8, 9, 10, 11, 12, 16 |
+| C7 | 인증된 요청의 오류 처리 시 원래 404·405 유지. 보호 경로의 인증 실패는 401, CSRF 검증 실패는 403 반환 | 20, 21 | 22, 23, 24 |
 
 ## 작업 순서
 
@@ -46,18 +47,26 @@
 - [x] 18\. [백엔드 실행 방법](../policies/테스트코드_정책.md#백엔드-실행-방법)에 따라 테스트용 PostgreSQL·Redis 환경에서 `.\Backend\gradlew.bat -p Backend test` 실행 및 전체 결과 기록
 - [x] 19\. [코드 리뷰 체크리스트](../policies/코드리뷰_체크리스트.md)에 따른 자체 리뷰 및 임시 결함·범위 밖 변경·병합 전 해결할 문제 확인
 
+### PR #33 리뷰 후속 작업 — 인증된 요청의 오류 상태 유지
+
+- [x] 20\. 수정 전 `RANDOM_PORT` E2E 테스트에서 로그인 쿠키로 존재하지 않는 보호 경로에 GET 요청 및 로그인 후 새로 발급한 유효한 CSRF 헤더로 `POST /api/v1/auth/me` 요청. 기대값 404·405와 실제 상태 비교 및 401로 바뀌는 경우의 오류 디스패치 경로 기록
+- [x] 21\. 재현된 경로에서 `AccessTokenAuthenticationFilter`와 `SecurityConfig`의 인증 정보 전달 확인 후 같은 요청의 `ERROR` 디스패치에서도 인증을 유지하도록 수정. 요청 속성 저장소 활용 또는 오류 디스패치에서 필터 재실행 검토
+- [x] 22\. 20번의 동일한 E2E 테스트로 인증된 요청의 404·405 유지 및 수정 전 실패한 검증의 재통과 확인
+- [x] 23\. 인증 쿠키 누락·만료 시 보호 경로의 `401 UNAUTHENTICATED`, 유효한 인증 쿠키와 누락·잘못된 CSRF 헤더로 POST 시 `403 CSRF_INVALID` 확인. 기존 사용자 분리·Redis 미조회 테스트 재실행
+- [x] 24\. 변경분 자체 리뷰와 `.\scripts\check-project.ps1 -Base origin/main` 재실행 및 임시 코드 제거 확인
+
 ## 구현 이해 순서
 
 | 순서 | 파일 | 확인할 내용 |
 | --- | --- | --- |
 | 1 | [SecurityConfig.java](../../Backend/src/main/java/com/ImJhoon/placeDiary/global/config/SecurityConfig.java) | CSRF 검증, 인증 필터 순서, 보호 경로의 공통 401 처리 |
-| 2 | [AccessTokenAuthenticationFilter.java](../../Backend/src/main/java/com/ImJhoon/placeDiary/global/security/AccessTokenAuthenticationFilter.java) | 쿠키 조회와 현재 요청의 인증 주체 설정 |
+| 2 | [AccessTokenAuthenticationFilter.java](../../Backend/src/main/java/com/ImJhoon/placeDiary/global/security/AccessTokenAuthenticationFilter.java) | 쿠키 조회와 현재 요청의 인증 주체 설정과 오류 디스패치를 위한 요청 속성 저장 |
 | 3 | [AccessTokenService.java](../../Backend/src/main/java/com/ImJhoon/placeDiary/global/security/AccessTokenService.java) | 발급·검증의 서명 키 공유, JWT 서명과 클레임 검증 |
 | 4 | [AuthController.java](../../Backend/src/main/java/com/ImJhoon/placeDiary/domain/auth/controller/AuthController.java) | 인증 주체의 UUID를 `/auth/me` 응답에 사용 |
 | 5 | [SecurityConfigTest.java](../../Backend/src/test/java/com/ImJhoon/placeDiary/global/config/SecurityConfigTest.java) | 갱신 경로의 메서드별 인가와 CSRF 회귀 검증 |
 | 6 | [AccessTokenServiceTest.java](../../Backend/src/test/java/com/ImJhoon/placeDiary/global/security/AccessTokenServiceTest.java) | JWT 만료 시각 경계 검증 |
 | 7 | [AuthIntegrationTest.java](../../Backend/src/test/java/com/ImJhoon/placeDiary/domain/auth/AuthIntegrationTest.java) | 잘못된 JWT, Redis 미조회, 사용자 분리, 기존 인증 흐름과 OpenAPI 검증 |
-| 8 | [AuthRefreshE2ETest.java](../../Backend/src/test/java/com/ImJhoon/placeDiary/domain/auth/AuthRefreshE2ETest.java) | 로그인 후 실제 HTTP 쿠키 전송과 현재 사용자 응답 검증 |
+| 8 | [AuthRefreshE2ETest.java](../../Backend/src/test/java/com/ImJhoon/placeDiary/domain/auth/AuthRefreshE2ETest.java) | 로그인 후 실제 HTTP 쿠키 전송과 현재 사용자 응답, 인증된 요청의 404·405 및 잘못된 CSRF의 403 응답 검증 |
 
 ## 검증 기록과 남은 작업
 
@@ -69,3 +78,7 @@
 - 17번 완료 — API 목록·인증 명세와 `GET /api/v1/auth/me`의 쿠키 요구 사항, 200 응답의 `id`, 401 응답의 `UNAUTHENTICATED` 대조. 통합·E2E 테스트와 문서 링크 검사 통과
 - 18번 완료 — 테스트용 PostgreSQL·Redis에서 `.\scripts\check-project.ps1 -Base origin/main` 실행. 전체 테스트 86건과 빌드·Spotless·문서 링크·스킬 검사 통과
 - 19번 완료 — `origin/main`의 `9fab405`를 기준으로 새 파일을 포함한 전체 로컬 변경 자체 리뷰. C1~C6의 완료 근거와 임시 검증용 변경 제거 확인. 병합 전 해결할 결함 없음
+- [PR #33 CodeRabbit 의견](https://github.com/ImJhoon/place-diary/pull/33#discussion_r5096186647) — 1~19번은 최초 게시본 `d48d21c` 기준 기록.
+- 20~22번 완료 — `RANDOM_PORT`에서 인증된 GET과 유효한 CSRF 헤더를 포함한 POST가 수정 전 각각 기대한 404·405 대신 401을 반환함을 재현. 필터와 보안 설정이 동일한 요청 속성 저장소를 사용하도록 수정하여 오류 디스패치에서도 인증 정보를 유지. 동일 테스트에서 404·405 재확인
+- 23번 완료 — `AuthRefreshE2ETest`, `AuthIntegrationTest`, `SecurityConfigTest` 70건 통과. 인증 쿠키 누락·만료 401, 유효한 인증 쿠키의 CSRF 실패 403, 사용자 분리 및 Redis 미조회 확인
+- 24번 완료 — `origin/main`의 `9fab405` 기준으로 후속 변경을 자체 리뷰하고 전체 프로젝트 검사 통과. 테스트 89건 통과, 실패·건너뜀 없음

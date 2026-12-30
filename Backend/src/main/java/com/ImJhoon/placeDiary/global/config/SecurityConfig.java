@@ -42,12 +42,13 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, CsrfTokenRepository csrfTokenRepository,
             AccessTokenService accessTokens, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver)
             throws Exception {
+        var requestContexts = new RequestAttributeSecurityContextRepository();
         // Access Token 없이 호출하는 인증 API에도 CSRF 검사를 적용한다.
         http.csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository))
                 // CSRF 세션은 유지하되 사용자 인증 정보는 HTTP 요청 범위에서만 처리한다.
-                .securityContext(
-                        context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
-                .addFilterBefore(new AccessTokenAuthenticationFilter(accessTokens), AnonymousAuthenticationFilter.class)
+                .securityContext(context -> context.securityContextRepository(requestContexts))
+                .addFilterBefore(new AccessTokenAuthenticationFilter(accessTokens, requestContexts),
+                        AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
