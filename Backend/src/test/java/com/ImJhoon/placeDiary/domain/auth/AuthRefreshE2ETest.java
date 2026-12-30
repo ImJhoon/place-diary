@@ -106,6 +106,24 @@ class AuthRefreshE2ETest {
         assertThat(JsonPath.<String>read(rejected.body(), "$.code")).isEqualTo("UNAUTHENTICATED");
     }
 
+    @Test
+    void clientAutomaticallySendsLoginCookieToCurrentUserEndpoint() throws Exception {
+        var client = HttpClient.newBuilder().cookieHandler(new CookieManager()).connectTimeout(Duration.ofSeconds(5))
+                .build();
+        String credentials = mapper.writeValueAsString(new Credentials(email, "Example!123"));
+        String beforeLogin = csrf(client);
+        assertThat(post(client, "/register", beforeLogin, credentials).statusCode()).isEqualTo(201);
+        HttpResponse<String> login = post(client, "/login", beforeLogin, credentials);
+        assertThat(login.statusCode()).isEqualTo(200);
+        String id = JsonPath.read(login.body(), "$.id");
+
+        HttpResponse<String> me = client.send(request("/me").GET().build(), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(me.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(me.body()))
+                .isEqualTo(mapper.readTree(mapper.writeValueAsString(java.util.Map.of("id", id))));
+    }
+
     private String csrf(HttpClient client) throws Exception {
         HttpResponse<String> response = client.send(request("/csrf").GET().build(),
                 HttpResponse.BodyHandlers.ofString());
