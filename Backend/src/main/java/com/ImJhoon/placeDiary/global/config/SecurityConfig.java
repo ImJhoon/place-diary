@@ -11,6 +11,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
@@ -18,6 +20,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import com.ImJhoon.placeDiary.global.exception.ApiException;
 import com.ImJhoon.placeDiary.global.exception.ErrorCode;
+import com.ImJhoon.placeDiary.global.security.AccessTokenAuthenticationFilter;
+import com.ImJhoon.placeDiary.global.security.AccessTokenService;
 
 @Configuration
 public class SecurityConfig {
@@ -36,14 +40,19 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, CsrfTokenRepository csrfTokenRepository,
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) throws Exception {
+            AccessTokenService accessTokens, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver)
+            throws Exception {
+        var requestContexts = new RequestAttributeSecurityContextRepository();
         // Access Token 없이 호출하는 인증 API에도 CSRF 검사를 적용한다.
         http.csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository))
+                // CSRF 세션은 유지하되 사용자 인증 정보는 HTTP 요청 범위에서만 처리한다.
+                .securityContext(context -> context.securityContextRepository(requestContexts))
+                .addFilterBefore(new AccessTokenAuthenticationFilter(accessTokens, requestContexts),
+                        AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
-                        // 보호 API의 JWT 인증은 후속 이슈에서 연결한다.
                         .anyRequest().authenticated())
                 .formLogin(AbstractHttpConfigurer::disable).httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable).requestCache(AbstractHttpConfigurer::disable)

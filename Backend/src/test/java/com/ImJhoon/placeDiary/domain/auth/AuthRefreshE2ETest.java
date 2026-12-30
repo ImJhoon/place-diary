@@ -19,6 +19,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -104,6 +106,61 @@ class AuthRefreshE2ETest {
         HttpResponse<String> rejected = post(client, "/refresh", csrf(client), null);
         assertThat(rejected.statusCode()).isEqualTo(401);
         assertThat(JsonPath.<String>read(rejected.body(), "$.code")).isEqualTo("UNAUTHENTICATED");
+    }
+
+    @Test
+    void clientAutomaticallySendsLoginCookieToCurrentUserEndpoint() throws Exception {
+        var client = HttpClient.newBuilder().cookieHandler(new CookieManager()).connectTimeout(Duration.ofSeconds(5))
+                .build();
+        String credentials = mapper.writeValueAsString(new Credentials(email, "Example!123"));
+        String beforeLogin = csrf(client);
+        assertThat(post(client, "/register", beforeLogin, credentials).statusCode()).isEqualTo(201);
+        HttpResponse<String> login = post(client, "/login", beforeLogin, credentials);
+        assertThat(login.statusCode()).isEqualTo(200);
+        String id = JsonPath.read(login.body(), "$.id");
+
+        HttpResponse<String> me = client.send(request("/me").GET().build(), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(me.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(me.body()))
+                .isEqualTo(mapper.readTree(mapper.writeValueAsString(java.util.Map.of("id", id))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {404, 405})
+    void authenticatedRequestPreservesOriginalErrorStatus(int expectedStatus) throws Exception {
+        HttpClient client = signedInClient();
+
+        HttpResponse<String> failure = expectedStatus == 404
+                ? client.send(request("/missing-route").GET().build(), HttpResponse.BodyHandlers.ofString())
+                : post(client, "/me", csrf(client), null);
+
+        assertThat(failure.statusCode()).isEqualTo(expectedStatus);
+    }
+
+    @Test
+    void authenticatedPostWithMissingOrInvalidCsrfIsForbidden() throws Exception {
+        HttpClient client = signedInClient();
+        csrf(client);
+
+        HttpResponse<String> missing = client.send(request("/me").POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> invalid = post(client, "/me", "invalid", null);
+
+        for (HttpResponse<String> response : java.util.List.of(missing, invalid)) {
+            assertThat(response.statusCode()).isEqualTo(403);
+            assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("CSRF_INVALID");
+        }
+    }
+
+    private HttpClient signedInClient() throws Exception {
+        var client = HttpClient.newBuilder().cookieHandler(new CookieManager()).connectTimeout(Duration.ofSeconds(5))
+                .build();
+        String credentials = mapper.writeValueAsString(new Credentials(email, "Example!123"));
+        String beforeLogin = csrf(client);
+        assertThat(post(client, "/register", beforeLogin, credentials).statusCode()).isEqualTo(201);
+        assertThat(post(client, "/login", beforeLogin, credentials).statusCode()).isEqualTo(200);
+        return client;
     }
 
     private String csrf(HttpClient client) throws Exception {

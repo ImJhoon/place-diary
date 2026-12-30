@@ -13,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -143,6 +144,14 @@ public class AuthController {
         tokenService.revokeSession(refreshToken);
         csrfTokenRepository.saveToken(null, request, response);
         return ResponseEntity.noContent().headers(authCookies("", Duration.ZERO, "", Duration.ZERO)).build();
+    }
+
+    @Operation(summary = "현재 사용자 조회", parameters = @Parameter(name = "accessToken", in = ParameterIn.COOKIE, required = true, description = "서명된 Access Token", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "200", description = "현재 사용자 조회 성공", content = @Content(mediaType = "application/json", schema = @Schema(implementation = UserResponse.class)))
+    @ApiResponse(responseCode = "401", description = "Access Token 누락 또는 검증 실패 (UNAUTHENTICATED)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @GetMapping("/me")
+    public UserResponse me(@Parameter(hidden = true) @AuthenticationPrincipal UUID userId) {
+        return new UserResponse(userId);
     }
 
     private HttpHeaders authCookies(IssuedTokens tokens) {
